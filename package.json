@@ -1,0 +1,10 @@
+{
+  "name": "skiibox",
+  "private": true,
+  "workspaces": ["shared", "server", "admin"],
+  "scripts": {
+    "build": "npm run build -w admin && npm run build -w server",
+    "typecheck": "npm run typecheck -w server && npm run typecheck -w admin",
+    "test": "npm test -w server"
+  }
+}

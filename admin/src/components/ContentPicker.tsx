@@ -100,11 +100,14 @@ export function ContentPicker({ value, onChange, options = false }: Props) {
                   </td>
                   {options && (
                     <td style={{ width: '7rem' }}>
+                      <div className="muted" style={{ fontSize: '0.75rem' }}>
+                        Weight
+                      </div>
                       <input
                         type="number"
                         min={1}
                         max={100}
-                        title="Weight (1–100)"
+                        title="How often this is picked compared with the others (1–100). Round robin ignores it."
                         value={v.weight}
                         onChange={(e) => patch(v.itemId, { weight: Math.min(100, Math.max(1, Number(e.target.value) || 1)) })}
                         style={{ width: '5rem' }}

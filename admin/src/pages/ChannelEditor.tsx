@@ -7,6 +7,7 @@ import { TimeSlots } from '../components/TimeSlots';
 import { DEFAULT_SCREEN, ScreenSettings } from '../components/ScreenSettings';
 import { WeekGrid } from '../components/WeekGrid';
 import { hhmm, toMin } from '../time';
+import { ImageSlot } from '../components/ImageSlot';
 import { NumberInput } from '../components/NumberInput';
 
 const SORT_MODES: { id: SortMode; label: string }[] = [
@@ -95,6 +96,10 @@ export function ChannelEditor({ channelId }: { channelId: string | null }) {
     } finally {
       setBusy(false);
     }
+  };
+
+  const removeLogo = async () => {
+    if (channelId) setChannel(await api<Channel>('DELETE', `/api/admin/channels/${channelId}/logo`));
   };
 
   const removeAsset = async (slot: string) => {
@@ -352,52 +357,80 @@ export function ChannelEditor({ channelId }: { channelId: string | null }) {
 
       {channel && (
         <>
-          <h2>Logo and idents</h2>
-          <div className="panel cols">
-            <div>
-              <div className="row">
-                {channel.logoUrl ? <img className="logo" src={channel.logoUrl} alt="logo" /> : <span className="muted">No logo</span>}
-                <input type="file" accept="image/*" disabled={busy} onChange={(e) => doUpload('logo', e.target.files?.[0])} />
-              </div>
-              <p className="muted">Used in the guide and banner. The on-screen logo uses this too unless you upload an overlay logo.</p>
-              <div className="row" style={{ marginTop: '1rem' }}>
-                <span className="muted">Overlay logo</span>
-                {channel.assets.overlayLogo ? <img className="logo" src={channel.assets.overlayLogo} alt="" /> : <span className="muted">None (uses the logo)</span>}
-                <input type="file" accept="image/*" disabled={busy} onChange={(e) => doUpload('assets/overlayLogo', e.target.files?.[0])} />
-                {channel.assets.overlayLogo && (
-                  <button type="button" disabled={busy} onClick={() => void removeAsset('overlayLogo')}>
-                    Remove
-                  </button>
-                )}
-              </div>
-              {cfg.kind === 'radio' && (
-                <div className="row" style={{ marginTop: '1rem' }}>
-                  <span className="muted">Radio image</span>
-                  {channel.assets.radioImage ? <img className="logo" src={channel.assets.radioImage} alt="" /> : <span className="muted">None (shows the logo)</span>}
-                  <input type="file" accept="image/*" disabled={busy} onChange={(e) => doUpload('assets/radioImage', e.target.files?.[0])} />
-                </div>
-              )}
-            </div>
-            <div>
+          <h2>Logos</h2>
+          <div className="panel image-slots">
+            <ImageSlot
+              title="Channel logo"
+              help="Shown in the guide and the banner. Also used on screen unless you add an overlay logo."
+              url={channel.logoUrl}
+              empty="No logo"
+              busy={busy}
+              onUpload={(f) => doUpload('logo', f)}
+              onRemove={() => void removeLogo()}
+            />
+            <ImageSlot
+              title="Overlay logo"
+              help="The watermark shown over programmes. Leave empty to use the channel logo."
+              url={channel.assets.overlayLogo}
+              empty="Uses the channel logo"
+              busy={busy}
+              onUpload={(f) => doUpload('assets/overlayLogo', f)}
+              onRemove={() => void removeAsset('overlayLogo')}
+            />
+            {cfg.kind === 'radio' && (
+              <ImageSlot
+                title="Radio image"
+                help="Shown while music plays. Leave empty to use the channel logo."
+                url={channel.assets.radioImage}
+                empty="Uses the channel logo"
+                busy={busy}
+                onUpload={(f) => doUpload('assets/radioImage', f)}
+                onRemove={() => void removeAsset('radioImage')}
+              />
+            )}
+          </div>
+
+          <h2>Idents</h2>
+          <div className="panel image-slot">
+            <span className="muted">Short videos played in breaks, picked at random.</span>
+            {channel.idents.length ? (
               <table>
                 <tbody>
                   {channel.idents.map((i) => (
                     <tr key={i.id}>
                       <td>{i.name}</td>
                       <td className="muted">{(i.durationMs / 1000).toFixed(1)}s</td>
-                      <td>
+                      <td style={{ textAlign: 'right' }}>
                         <button
-                          className="link"
+                          type="button"
+                          className="secondary"
+                          disabled={busy}
                           onClick={async () => setChannel(await api<Channel>('DELETE', `/api/admin/channels/${channel.id}/idents/${i.id}`))}
                         >
-                          ✕
+                          Remove
                         </button>
                       </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
-              <input type="file" accept="video/*" disabled={busy} onChange={(e) => doUpload('idents', e.target.files?.[0])} style={{ marginTop: '0.5rem' }} />
+            ) : (
+              <span className="muted">No idents yet.</span>
+            )}
+            <div className="row">
+              <label className={'button' + (busy ? ' disabled' : '')}>
+                Add ident
+                <input
+                  type="file"
+                  accept="video/*"
+                  disabled={busy}
+                  hidden
+                  onChange={(e) => {
+                    void doUpload('idents', e.target.files?.[0]);
+                    e.target.value = '';
+                  }}
+                />
+              </label>
             </div>
           </div>
         </>

@@ -59,3 +59,12 @@ details > summary { cursor: pointer; }
 input[type='color'] { padding: 2px; width: 3.2rem; height: 2rem; }
 input.invalid { border-color: #e0a040; }
 .field-warning { display: block; margin-top: 0.25rem; font-size: 0.8rem; color: #f0b860; }
+
+/* Logo and image uploads */
+.image-slots { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 1.5rem; }
+.image-slot { display: grid; gap: 0.5rem; align-content: start; }
+.image-slot > .muted { font-size: 0.85rem; }
+.image-slot-preview { display: flex; align-items: center; justify-content: center; height: 96px; padding: 8px; border: 1px dashed var(--line); border-radius: 6px; background: repeating-conic-gradient(#1a1d24 0 25%, #12141a 0 50%) 0 0 / 16px 16px; }
+.image-slot-preview img { max-width: 100%; max-height: 100%; object-fit: contain; }
+label.button { display: inline-flex; flex-direction: row; align-items: center; font-size: inherit; color: white; background: var(--accent); border: 1px solid var(--accent); border-radius: 6px; padding: 0.45rem 0.6rem; cursor: pointer; }
+label.button.disabled { opacity: 0.5; cursor: default; }

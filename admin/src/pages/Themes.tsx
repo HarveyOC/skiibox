@@ -18,6 +18,7 @@ const COLOURS: [keyof Theme['colours'], string][] = [
 
 /** Fonts that TVs are likely to have. */
 const FONTS = [
+  ["'Space Grotesk Variable', system-ui, sans-serif", 'Space Grotesk'],
   ['system-ui, sans-serif', 'System'],
   ['Tahoma, Verdana, sans-serif', 'Tahoma'],
   ['Verdana, sans-serif', 'Verdana'],

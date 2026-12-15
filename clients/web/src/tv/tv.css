@@ -131,7 +131,9 @@ body { font-family: var(--font); color: var(--text); }
 .theme-modern .guide { padding: 0; background: #000; }
 .mg { position: absolute; inset: 0; display: flex; flex-direction: column; padding: 3.5vh 4vw 3vh; overflow: hidden; }
 .mg > * { position: relative; z-index: 1; }
-.mg > .shader-bg { position: absolute; inset: 0; z-index: 0; }
+.mg > .shader-bg, .mg > .mg-bgimg { position: absolute; inset: 0; z-index: 0; }
+.mg-bgimg { background: var(--bg-image) center / cover no-repeat; }
+.mg:not(.has-image) > .mg-bgimg, .mg.has-image > .shader-bg { display: none; }
 .shader-bg { background: radial-gradient(ellipse at 70% 15%, var(--focus), transparent 55%), radial-gradient(ellipse at 15% 85%, var(--panel), transparent 50%), var(--bg); }
 .shader-bg canvas { display: block; width: 100%; height: 100%; }
 .shader-bg.fallback canvas { display: none; }

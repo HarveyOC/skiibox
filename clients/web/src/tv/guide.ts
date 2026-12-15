@@ -107,6 +107,14 @@ export class Guide {
     this.render();
   }
 
+  /** Redraws after a theme change: the layout, the background colours and any background image. */
+  restyle() {
+    if (!this.isOpen || !this.all.length) return;
+    this.shader.stop();
+    this.shaderOn = false;
+    this.render();
+  }
+
   close() {
     this.shader.stop();
     this.shaderOn = false;
@@ -261,6 +269,7 @@ export class Guide {
         'div',
         { className: 'mg' },
         this.shader.el,
+        h('div', { className: 'mg-bgimg' }),
         h('div', { className: 'mg-hero' }, ...backs, h('div', { className: 'mg-shade' }), h('div', { className: 'mg-info' }, kicker, logo, title, meta, progress)),
         h('div', { className: 'mg-bar' }, tabsWrap, clock),
         grid,
@@ -313,7 +322,11 @@ export class Guide {
     const m = this.modernParts();
     const still = this.o.reduceMotion();
     document.body.classList.toggle('reduce-motion', still);
-    if (!this.shaderOn) {
+    // A theme's background image replaces the animated background.
+    const image = getComputedStyle(document.documentElement).getPropertyValue('--bg-image').trim();
+    const hasImage = !!image && image !== 'none';
+    m.root.classList.toggle('has-image', hasImage);
+    if (!this.shaderOn && !hasImage) {
       this.shaderOn = true;
       this.shader.start(still);
     }

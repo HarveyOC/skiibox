@@ -147,7 +147,10 @@ async function showLive(s: Session) {
 
   if (PREVIEW) {
     window.addEventListener('message', (e) => {
-      if (e.origin === location.origin && e.data?.type === 'skiibox-theme') applyTheme(e.data.theme as Theme);
+      if (e.origin === location.origin && e.data?.type === 'skiibox-theme') {
+        applyTheme(e.data.theme as Theme);
+        guide.restyle();
+      }
     });
     void guide.open(channels[0].id);
     return;

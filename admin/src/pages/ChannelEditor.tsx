@@ -2,6 +2,10 @@ import { useEffect, useState } from 'react';
 import type { Channel, ChannelConfig, SortMode } from '@skiibox/shared';
 import { api, upload } from '../api';
 import { ContentPicker } from '../components/ContentPicker';
+import { Marathons } from '../components/Marathons';
+import { TimeSlots } from '../components/TimeSlots';
+import { WeekGrid } from '../components/WeekGrid';
+import { hhmm, toMin } from '../time';
 
 const SORT_MODES: { id: SortMode; label: string }[] = [
   { id: 'random', label: 'Random' },
@@ -21,6 +25,13 @@ const blank = (): ChannelConfig => ({
   number: 1,
   name: '',
   enabled: true,
+  kind: 'tv',
+  radioDisplay: 'visualiser',
+  autoCollectionId: null,
+  hours: null,
+  timeSlots: [],
+  marathons: [],
+  blocks: [],
   sortMode: 'random',
   blockSize: 2,
   episodeStart: 'first',
@@ -35,16 +46,18 @@ export function ChannelEditor({ channelId }: { channelId: string | null }) {
   const [cfg, setCfg] = useState<ChannelConfig | null>(channelId ? null : blank());
   const [channel, setChannel] = useState<Channel | null>(null);
   const [categories, setCategories] = useState<{ name: string; count: number }[]>([]);
+  const [collections, setCollections] = useState<{ id: string; name: string }[]>([]);
   const [status, setStatus] = useState('');
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     api<{ name: string; count: number }[]>('GET', '/api/ads/categories').then(setCategories).catch(() => {});
+    api<{ id: string; name: string }[]>('GET', '/api/library/collections').then(setCollections).catch(() => {});
     if (channelId)
       api<Channel>('GET', `/api/admin/channels/${channelId}`)
         .then((c) => {
           setChannel(c);
-          const { id, logoUrl, idents, ...rest } = c;
+          const { id, logoUrl, idents, assets, ...rest } = c;
           setCfg(rest);
         })
         .catch((e) => setStatus(e.message));
@@ -76,10 +89,10 @@ export function ChannelEditor({ channelId }: { channelId: string | null }) {
     }
   };
 
-  const doUpload = async (kind: 'logo' | 'idents', file?: File) => {
+  const doUpload = async (kind: 'logo' | 'idents' | 'assets/radioImage', file?: File) => {
     if (!file || !channelId) return;
     setBusy(true);
-    setStatus(kind === 'idents' ? 'Uploading ident…' : 'Uploading logo…');
+    setStatus('Uploading…');
     try {
       setChannel(await upload<Channel>(`/api/admin/channels/${channelId}/${kind}`, file));
       setStatus('Uploaded.');
@@ -107,13 +120,49 @@ export function ChannelEditor({ channelId }: { channelId: string | null }) {
           Name
           <input value={cfg.name} onChange={(e) => set({ name: e.target.value })} />
         </label>
+        <label>
+          Type
+          <select value={cfg.kind} onChange={(e) => set({ kind: e.target.value as ChannelConfig['kind'] })}>
+            <option value="tv">TV</option>
+            <option value="radio">Radio</option>
+          </select>
+        </label>
+        {cfg.kind === 'radio' && (
+          <label>
+            Radio screen
+            <select value={cfg.radioDisplay} onChange={(e) => set({ radioDisplay: e.target.value as ChannelConfig['radioDisplay'] })}>
+              <option value="visualiser">Visualiser</option>
+              <option value="image">Fixed image</option>
+            </select>
+          </label>
+        )}
         <label className="inline">
           <input type="checkbox" checked={cfg.enabled} onChange={(e) => set({ enabled: e.target.checked })} /> On air
         </label>
       </div>
 
       <h2>Content</h2>
-      <ContentPicker value={cfg.content} onChange={(content) => set({ content })} />
+      <div className="panel grid" style={{ marginBottom: '0.75rem' }}>
+        <label>
+          Source
+          <select
+            value={cfg.autoCollectionId ?? ''}
+            onChange={(e) => set({ autoCollectionId: e.target.value || null, ...(e.target.value && !cfg.name ? { name: collections.find((c) => c.id === e.target.value)?.name ?? '' } : {}) })}
+          >
+            <option value="">Picked by hand</option>
+            {collections.map((c) => (
+              <option key={c.id} value={c.id}>
+                Follow collection: {c.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+      {cfg.autoCollectionId ? (
+        <p className="muted">This channel plays everything in the collection and keeps up as it changes.</p>
+      ) : (
+        <ContentPicker value={cfg.content} onChange={(content) => set({ content })} options />
+      )}
 
       <h2>Scheduling</h2>
       <div className="panel grid">
@@ -162,7 +211,31 @@ export function ChannelEditor({ channelId }: { channelId: string | null }) {
         <label className="inline">
           <input type="checkbox" checked={cfg.includeSpecials} onChange={(e) => set({ includeSpecials: e.target.checked })} /> Include specials (season 0)
         </label>
+        <label className="inline">
+          <input
+            type="checkbox"
+            checked={!!cfg.hours}
+            onChange={(e) => set({ hours: e.target.checked ? { start: 6 * 60, end: 0 } : null })}
+          />{' '}
+          Only on air between
+        </label>
+        {cfg.hours && (
+          <span className="row" style={{ gap: '0.4rem' }}>
+            <input type="time" step={900} value={hhmm(cfg.hours.start)} onChange={(e) => set({ hours: { ...cfg.hours!, start: toMin(e.target.value) } })} />
+            and
+            <input type="time" step={900} value={hhmm(cfg.hours.end)} onChange={(e) => set({ hours: { ...cfg.hours!, end: toMin(e.target.value) } })} />
+          </span>
+        )}
       </div>
+
+      <h2>Time slots</h2>
+      <TimeSlots value={cfg.timeSlots} onChange={(timeSlots) => set({ timeSlots })} />
+
+      <h2>Marathons</h2>
+      <Marathons value={cfg.marathons} onChange={(marathons) => set({ marathons })} />
+
+      <h2>Weekly blocks</h2>
+      <WeekGrid value={cfg.blocks} onChange={(blocks) => set({ blocks })} />
 
       <h2>Breaks</h2>
       <div className="panel grid">
@@ -241,6 +314,13 @@ export function ChannelEditor({ channelId }: { channelId: string | null }) {
                 {channel.logoUrl ? <img className="logo" src={channel.logoUrl} alt="logo" /> : <span className="muted">No logo</span>}
                 <input type="file" accept="image/*" disabled={busy} onChange={(e) => doUpload('logo', e.target.files?.[0])} />
               </div>
+              {cfg.kind === 'radio' && (
+                <div className="row" style={{ marginTop: '1rem' }}>
+                  <span className="muted">Radio image</span>
+                  {channel.assets.radioImage ? <img className="logo" src={channel.assets.radioImage} alt="" /> : <span className="muted">None (shows the logo)</span>}
+                  <input type="file" accept="image/*" disabled={busy} onChange={(e) => doUpload('assets/radioImage', e.target.files?.[0])} />
+                </div>
+              )}
             </div>
             <div>
               <table>

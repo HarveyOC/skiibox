@@ -1,8 +1,15 @@
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import type { ContentSelection, LibraryItem } from '@skiibox/shared';
 import { api } from '../api';
+import { hhmm, toMin } from '../time';
 
-const LABEL: Record<string, string> = { BoxSet: 'Collection', MusicAlbum: 'Album', Audio: 'Track', MusicVideo: 'Music video' };
+const LABEL: Record<string, string> = {
+  BoxSet: 'Collection',
+  MusicAlbum: 'Album',
+  Audio: 'Track',
+  MusicVideo: 'Music video',
+  CollectionFolder: 'Library',
+};
 const label = (type: string) => LABEL[type] ?? type;
 
 function describe(i: LibraryItem) {
@@ -13,10 +20,14 @@ function describe(i: LibraryItem) {
 interface Props {
   value: ContentSelection[];
   onChange: (v: ContentSelection[]) => void;
+  /** Show weights plus per-item hours and seasonal dates. */
+  options?: boolean;
 }
 
 /** Library checklist: libraries expand to shows, shows to seasons, seasons to episodes. */
-export function ContentPicker({ value, onChange }: Props) {
+export function ContentPicker({ value, onChange, options = false }: Props) {
+  const [open, setOpen] = useState<string | null>(null);
+  const patch = (id: string, p: Partial<ContentSelection>) => onChange(value.map((x) => (x.itemId === id ? { ...x, ...p } : x)));
   const [views, setViews] = useState<LibraryItem[]>([]);
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<LibraryItem[] | null>(null);
@@ -64,7 +75,7 @@ export function ContentPicker({ value, onChange }: Props) {
           ) : (
             <ul>
               {views.map((v) => (
-                <Node key={v.id} item={v} ctx={ctx} inherited={false} selectable={false} />
+                <Node key={v.id} item={v} ctx={ctx} inherited={false} />
               ))}
             </ul>
           )}
@@ -76,38 +87,122 @@ export function ContentPicker({ value, onChange }: Props) {
         <table>
           <tbody>
             {value.map((v) => (
-              <tr key={v.itemId}>
-                <td>
-                  {v.seriesName && v.type !== 'Series' ? `${v.seriesName} · ` : ''}
-                  {v.name}
-                  <div className="muted" style={{ fontSize: '0.8rem' }}>
-                    {label(v.type)}
-                  </div>
-                </td>
-                <td style={{ width: '7rem' }}>
-                  <input
-                    type="number"
-                    min={1}
-                    max={100}
-                    title="Weight (1–100)"
-                    value={v.weight}
-                    onChange={(e) =>
-                      onChange(value.map((x) => (x.itemId === v.itemId ? { ...x, weight: Math.min(100, Math.max(1, Number(e.target.value) || 1)) } : x)))
-                    }
-                    style={{ width: '5rem' }}
-                  />
-                </td>
-                <td style={{ width: '2rem' }}>
-                  <button className="link" onClick={() => onChange(value.filter((x) => x.itemId !== v.itemId))}>
-                    ✕
-                  </button>
-                </td>
-              </tr>
+              <Fragment key={v.itemId}>
+                <tr>
+                  <td>
+                    {v.seriesName && v.type !== 'Series' ? `${v.seriesName} · ` : ''}
+                    {v.name}
+                    <div className="muted" style={{ fontSize: '0.8rem' }}>
+                      {label(v.type)}
+                      {v.hours ? ` · ${hhmm(v.hours.start)}–${hhmm(v.hours.end)}` : ''}
+                      {v.seasonal ? ` · seasonal ${v.seasonal.from} to ${v.seasonal.to}` : ''}
+                    </div>
+                  </td>
+                  {options && (
+                    <td style={{ width: '7rem' }}>
+                      <input
+                        type="number"
+                        min={1}
+                        max={100}
+                        title="Weight (1–100)"
+                        value={v.weight}
+                        onChange={(e) => patch(v.itemId, { weight: Math.min(100, Math.max(1, Number(e.target.value) || 1)) })}
+                        style={{ width: '5rem' }}
+                      />
+                    </td>
+                  )}
+                  {options && (
+                    <td style={{ width: '2rem' }}>
+                      <button className="link" title="Hours and seasons" onClick={() => setOpen(open === v.itemId ? null : v.itemId)}>
+                        ⚙
+                      </button>
+                    </td>
+                  )}
+                  <td style={{ width: '2rem' }}>
+                    <button className="link" onClick={() => onChange(value.filter((x) => x.itemId !== v.itemId))}>
+                      ✕
+                    </button>
+                  </td>
+                </tr>
+                {options && open === v.itemId && (
+                  <tr>
+                    <td colSpan={4}>
+                      <ItemOptions value={v} onChange={(p) => patch(v.itemId, p)} />
+                    </td>
+                  </tr>
+                )}
+              </Fragment>
             ))}
           </tbody>
         </table>
       </div>
     </div>
+  );
+}
+
+/** Restrict hours and seasonal dates for one selection. */
+function ItemOptions({ value, onChange }: { value: ContentSelection; onChange: (p: Partial<ContentSelection>) => void }) {
+  const h = value.hours;
+  const sz = value.seasonal;
+  return (
+    <div className="row" style={{ gap: '1.5rem' }}>
+      <label className="inline">
+        <input
+          type="checkbox"
+          checked={!!h}
+          onChange={(e) => onChange({ hours: e.target.checked ? { start: 18 * 60, end: 22 * 60 } : undefined })}
+        />{' '}
+        Only between
+      </label>
+      {h && (
+        <span className="row" style={{ gap: '0.4rem' }}>
+          <input type="time" value={hhmm(h.start)} onChange={(e) => onChange({ hours: { ...h, start: toMin(e.target.value) } })} />
+          and
+          <input type="time" value={hhmm(h.end)} onChange={(e) => onChange({ hours: { ...h, end: toMin(e.target.value) } })} />
+        </span>
+      )}
+      <label className="inline">
+        <input
+          type="checkbox"
+          checked={!!sz}
+          onChange={(e) => onChange({ seasonal: e.target.checked ? { from: '12-01', to: '12-31' } : undefined })}
+        />{' '}
+        Seasonal
+      </label>
+      {sz && (
+        <span className="row" style={{ gap: '0.4rem' }}>
+          <MonthDay value={sz.from} onChange={(from) => onChange({ seasonal: { ...sz, from } })} />
+          to
+          <MonthDay value={sz.to} onChange={(to) => onChange({ seasonal: { ...sz, to } })} />
+        </span>
+      )}
+    </div>
+  );
+}
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/** "MM-DD" as a day and month picker. */
+function MonthDay({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const [m, d] = value.split('-').map(Number);
+  const set = (mm: number, dd: number) => onChange(`${String(mm).padStart(2, '0')}-${String(dd).padStart(2, '0')}`);
+  return (
+    <span>
+      <select value={d} onChange={(e) => set(m, Number(e.target.value))}>
+        {Array.from({ length: 31 }, (_, i) => (
+          <option key={i} value={i + 1}>
+            {i + 1}
+          </option>
+        ))}
+      </select>{' '}
+      <select value={m} onChange={(e) => set(Number(e.target.value), d)}>
+        {MONTHS.map((name, i) => (
+          <option key={name} value={i + 1}>
+            {name}
+          </option>
+        ))}
+      </select>
+    </span>
   );
 }
 

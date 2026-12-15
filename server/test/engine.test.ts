@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { ChannelConfig } from '@skiibox/shared';
-import { buildSchedule, dayKeyFor } from '../src/engine/build.js';
+import { buildSchedule } from '../src/engine/build.js';
+import { tzFor } from '../src/engine/time.js';
 import { nextMark } from '../src/engine/breaks.js';
 import { seeded } from '../src/engine/rng.js';
-import { emptyState, type EngineItem, type Group } from '../src/engine/types.js';
+import { type BuildState, emptyBuildState, type EngineItem, type Group } from '../src/engine/types.js';
 
 const MIN = 60_000;
 const T0 = Date.UTC(2026, 11, 14, 18, 0); // 18:00 UTC
@@ -44,13 +45,26 @@ function cfg(over: Partial<ChannelConfig> = {}): ChannelConfig {
     balance: 'off',
     maxMoviesPerDay: null,
     content: [],
+    kind: 'tv',
+    radioDisplay: 'visualiser',
+    autoCollectionId: null,
+    hours: null,
+    timeSlots: [],
+    marathons: [],
+    blocks: [],
     ...over,
     breaks: { enabled: false, alignment: 0, adsPerBreak: 2, adCategories: [], identPosition: 'none', bumperSeconds: 0, ...over.breaks },
   };
 }
 
-function run(c: ChannelConfig, groups: Group[], hours: number, opts: { seed?: number; state?: ReturnType<typeof emptyState>; ads?: EngineItem[]; idents?: any[] } = {}) {
-  const state = opts.state ?? emptyState();
+function run(
+  c: ChannelConfig,
+  groups: Group[],
+  hours: number,
+  opts: { seed?: number; state?: BuildState; ads?: EngineItem[]; idents?: any[]; pools?: Map<string, Group[]>; from?: number } = {},
+) {
+  const state = opts.state ?? emptyBuildState();
+  const from = opts.from ?? T0;
   const rows = buildSchedule({
     cfg: c,
     groups,
@@ -58,10 +72,11 @@ function run(c: ChannelConfig, groups: Group[], hours: number, opts: { seed?: nu
     idents: opts.idents ?? [],
     state,
     recent: new Map(),
-    from: T0,
-    until: T0 + hours * 60 * MIN,
+    pools: opts.pools,
+    from,
+    until: from + hours * 60 * MIN,
     rng: seeded(opts.seed ?? 1),
-    dayKey: dayKeyFor('Europe/London'),
+    tz: tzFor('Europe/London'),
   });
   return { rows, progs: rows.filter((r) => r.kind === 'programme'), state };
 }
@@ -181,5 +196,146 @@ describe('filler', () => {
     const { rows } = run(c, [show('A', 10)], 1, { ads: [], idents: [{ id: 'i', name: 'i', file: 'i.mp4', durationMs: 4000 }] });
     expect(rows.slice(1, 3).map((r) => r.kind)).toEqual(['ident', 'standby']);
     expect(rows[2].end).toBe(T0 + 30 * MIN);
+  });
+});
+
+describe('advanced scheduling', () => {
+  const HOUR = 60 * MIN;
+  const DAY0 = Date.UTC(2026, 11, 14); // Monday, London = UTC in December
+  const sel = (itemId: string) => ({ itemId, type: 'Series', name: itemId, weight: 50 });
+  const minutesOf = (t: number) => ((t - DAY0) % (24 * HOUR)) / MIN;
+
+  it('goes off air in an offline block and finishes programmes before it', () => {
+    const c = cfg({ blocks: [{ id: 'o', kind: 'offline', day: 1, start: 20 * 60, duration: 120, content: [] }] });
+    const { rows } = run(c, [show('A', 50)], 5);
+    expectContiguous(rows);
+    const off = rows.find((r) => r.kind === 'offline')!;
+    expect(off.start).toBe(DAY0 + 20 * HOUR);
+    expect(off.end).toBe(DAY0 + 22 * HOUR);
+    for (const r of rows.filter((x) => x.kind === 'programme')) expect(r.end <= off.start || r.start >= off.end).toBe(true);
+  });
+
+  it('keeps the channel inside its hours', () => {
+    const c = cfg({ hours: { start: 18 * 60, end: 20 * 60 } });
+    const { rows } = run(c, [show('A', 50)], 6);
+    const progs = rows.filter((r) => r.kind === 'programme');
+    for (const p of progs) {
+      expect(minutesOf(p.start)).toBeGreaterThanOrEqual(18 * 60);
+      expect(minutesOf(p.end - 1)).toBeLessThan(20 * 60);
+    }
+    expect(rows.some((r) => r.kind === 'offline' && r.start === DAY0 + 20 * HOUR)).toBe(true);
+  });
+
+  it('swaps the content pool inside a swap block', () => {
+    const c = cfg({ blocks: [{ id: 's', kind: 'swap', day: 1, start: 19 * 60, duration: 60, content: [sel('K')] }] });
+    const pools = new Map([['swap:s', [show('K', 10)]]]);
+    const { progs } = run(c, [show('A', 50)], 3, { pools });
+    for (const p of progs) {
+      const inside = p.start >= DAY0 + 19 * HOUR && p.start < DAY0 + 20 * HOUR;
+      expect(p.groupKey).toBe(inside ? 'K' : 'A');
+      if (inside) expect(p.end).toBeLessThanOrEqual(DAY0 + 20 * HOUR);
+    }
+  });
+
+  it('hard-start slot cuts the programme off; gentle waits', () => {
+    const long = (key: string): Group => ({ key, name: key, kind: 'show', weight: 50, items: [ep(key, 1, 50 * MIN), ep(key, 2, 50 * MIN)] });
+    const slot = (start: 'hard' | 'gentle') =>
+      cfg({ timeSlots: [{ id: 'x', days: [1], time: 19 * 60 + 30, content: [sel('S')], end: 'natural', start }] });
+    const pools = new Map([['slot:x', [show('S', 5)]]]);
+
+    const hard = run(slot('hard'), [long('A')], 3, { pools }).progs;
+    const sHard = hard.find((p) => p.groupKey === 'S')!;
+    expect(sHard.start).toBe(DAY0 + 19.5 * HOUR);
+    expect(hard[hard.indexOf(sHard) - 1].end).toBe(DAY0 + 19.5 * HOUR);
+
+    const gentle = run(slot('gentle'), [long('A')], 3, { pools }).progs;
+    const sGentle = gentle.find((p) => p.groupKey === 'S')!;
+    expect(sGentle.start).toBe(DAY0 + 19 * HOUR + 40 * MIN); // after 18:00 50m + 18:50 50m
+  });
+
+  it('a slot with an end time keeps going until then', () => {
+    const c = cfg({ timeSlots: [{ id: 'x', days: [1], time: 19 * 60, content: [sel('S')], end: 20 * 60, start: 'hard' }] });
+    const { progs } = run(c, [show('A', 50)], 3, { pools: new Map([['slot:x', [show('S', 10)]]]) });
+    const s = progs.filter((p) => p.groupKey === 'S');
+    expect(s.map((p) => p.episode)).toEqual([1, 2]);
+    expect(s[0].start).toBe(DAY0 + 19 * HOUR);
+    const after = progs.find((p) => p.start >= DAY0 + 20 * HOUR)!;
+    expect(after.groupKey).toBe('A');
+  });
+
+  it('runs a weekly marathon from where the show left off, for N episodes', () => {
+    const m = {
+      id: 'm',
+      content: [sel('A')],
+      time: 19 * 60,
+      repeat: { every: 'week' as const, weekday: 1 },
+      length: { kind: 'episodes' as const, value: 4 },
+      startFrom: 'last' as const,
+    };
+    const A = show('A', 20);
+    const { progs } = run(cfg({ sortMode: 'cyclic', marathons: [m] }), [A, show('B', 20, 1)], 4, { pools: new Map([['marathon:m', [A]]]) });
+    const before = progs.filter((p) => p.start < DAY0 + 19 * HOUR && p.groupKey === 'A').length;
+    const mar = progs.filter((p) => p.start >= DAY0 + 19 * HOUR).slice(0, 4);
+    expect(mar.map((p) => p.groupKey)).toEqual(['A', 'A', 'A', 'A']);
+    expect(mar.map((p) => p.episode)).toEqual([before + 1, before + 2, before + 3, before + 4]);
+    expect(mar[0].start).toBe(DAY0 + 19 * HOUR);
+  });
+
+  it('a duration marathon stops after the last episode that fits', () => {
+    const m = {
+      id: 'm',
+      content: [sel('A')],
+      time: 19 * 60,
+      repeat: { every: 'day' as const },
+      length: { kind: 'minutes' as const, value: 60 },
+      startFrom: 'episode' as const,
+      startEpisodeId: 'A3',
+    };
+    const A = show('A', 20);
+    const { progs } = run(cfg({ marathons: [m] }), [show('B', 20)], 3, { pools: new Map([['marathon:m', [A]]]) });
+    expect(progs.filter((p) => p.groupKey === 'A').map((p) => p.episode)).toEqual([3, 4]);
+  });
+
+  it('only airs a show inside its own hours', () => {
+    const A = { ...show('A', 30), hours: { start: 19 * 60, end: 20 * 60 } };
+    const { progs } = run(cfg({ sortMode: 'random' }), [A, show('B', 30)], 4);
+    for (const p of progs.filter((x) => x.groupKey === 'A')) {
+      expect(minutesOf(p.start)).toBeGreaterThanOrEqual(19 * 60);
+      expect(minutesOf(p.end)).toBeLessThanOrEqual(20 * 60);
+    }
+  });
+
+  it('seasonal content only airs in its dates', () => {
+    const xmas = { ...show('X', 30), seasonal: { from: '12-01', to: '12-31' } };
+    const summer = { ...show('S', 30), seasonal: { from: '06-01', to: '08-31' } };
+    const { progs } = run(cfg({ sortMode: 'random' }), [xmas, summer, show('B', 30)], 10);
+    expect(progs.some((p) => p.groupKey === 'X')).toBe(true);
+    expect(progs.some((p) => p.groupKey === 'S')).toBe(false);
+  });
+
+  it('a monthly marathon on the first Monday', async () => {
+    const { repeatsOn } = await import('../src/engine/plan.js');
+    const tz = tzFor('Europe/London');
+    const r = { every: 'month' as const, monthMode: 'weekday' as const, nth: 1, weekday: 1 };
+    expect(repeatsOn(r, tz.date(Date.UTC(2026, 11, 7)), tz)).toBe(true);
+    expect(repeatsOn(r, tz.date(Date.UTC(2026, 11, 14)), tz)).toBe(false);
+    const last = { every: 'month' as const, monthMode: 'weekday' as const, nth: 5, weekday: 1 };
+    expect(repeatsOn(last, tz.date(Date.UTC(2026, 11, 28)), tz)).toBe(true);
+    const fort = { every: 'fortnight' as const, weekday: 1, anchor: '2026-12-07' };
+    expect(repeatsOn(fort, tz.date(Date.UTC(2026, 11, 21)), tz)).toBe(true);
+    expect(repeatsOn(fort, tz.date(Date.UTC(2026, 11, 14)), tz)).toBe(false);
+  });
+
+  it('a gentle slot under the last programme of a build still runs in the next build', () => {
+    const long: Group = { key: 'A', name: 'A', kind: 'show', weight: 50, items: [ep('A', 1, 50 * MIN), ep('A', 2, 50 * MIN), ep('A', 3, 50 * MIN)] };
+    const c = cfg({ timeSlots: [{ id: 'x', days: [1], time: 18 * 60 + 30, content: [sel('S')], end: 'natural', start: 'gentle' }] });
+    const pools = new Map([['slot:x', [show('S', 5)]]]);
+    // First build stops at 18:20 but its programme runs to 18:50, past the 18:30 slot.
+    const first = run(c, [long], 1 / 3, { pools });
+    expect(first.progs.map((p) => p.groupKey)).toEqual(['A']);
+    const tail = first.rows[first.rows.length - 1];
+    const second = run(c, [long], 2, { pools, from: tail.end, state: structuredClone(first.progs[0].state!) });
+    expect(second.progs[0].groupKey).toBe('S');
+    expect(second.progs.filter((p) => p.groupKey === 'S').length).toBe(1);
   });
 });

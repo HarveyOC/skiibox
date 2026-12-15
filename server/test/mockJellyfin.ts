@@ -27,6 +27,8 @@ export function library(): Item[] {
     { Id: 'showB', Name: 'Show B', Type: 'Series', ParentId: 'tv', IsFolder: true },
     { Id: 'm1', Name: 'Movie One', Type: 'Movie', ParentId: 'films', RunTimeTicks: ticks(90 * MIN) },
     { Id: 'm2', Name: 'Movie Two', Type: 'Movie', ParentId: 'films', RunTimeTicks: ticks(100 * MIN) },
+    { Id: 'cols', Name: 'Collections', Type: 'CollectionFolder', ParentId: 'root', IsFolder: true },
+    { Id: 'col1', Name: 'Classics', Type: 'BoxSet', ParentId: 'cols', IsFolder: true },
   ];
   for (const [show, seasons, eps] of [
     ['showA', [0, 1, 2], 3],
@@ -55,6 +57,9 @@ export function library(): Item[] {
   );
   return items;
 }
+
+/** Collection members: in Jellyfin these live elsewhere but list under the collection. */
+export const LINKS: Record<string, string[]> = { col1: ['showB', 'm2'] };
 
 export const USERS = {
   admin: { Id: 'u-admin', Name: 'admin', Policy: { IsAdministrator: true }, token: 'tok-admin' },
@@ -106,7 +111,8 @@ export async function startMockJellyfin() {
       const ids = q.Ids.split(',');
       out = out.filter((i) => ids.includes(i.Id));
     }
-    if (q.ParentId) out = out.filter((i) => (q.Recursive === 'true' ? isUnder(i, q.ParentId) : i.ParentId === q.ParentId));
+    if (q.ParentId && LINKS[q.ParentId] && q.Recursive !== 'true') out = out.filter((i) => LINKS[q.ParentId].includes(i.Id));
+    else if (q.ParentId) out = out.filter((i) => (q.Recursive === 'true' ? isUnder(i, q.ParentId) : i.ParentId === q.ParentId));
     if (q.IncludeItemTypes) {
       const types = q.IncludeItemTypes.split(',');
       out = out.filter((i) => types.includes(i.Type));

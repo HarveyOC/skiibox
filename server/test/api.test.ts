@@ -208,4 +208,57 @@ describe('channels and schedule', () => {
     expect(fs.readdirSync(path.join(dataDir, 'idents'))).toEqual([]);
     expect(fs.readdirSync(path.join(dataDir, 'logos'))).toEqual([]);
   });
+
+  it('makes an auto channel that follows a collection', async () => {
+    const cols = (await req('GET', '/api/library/collections', adminToken)).json();
+    expect(cols).toEqual([{ id: 'col1', name: 'Classics' }]);
+    const r = await req('POST', '/api/admin/channels', adminToken, { number: 7, name: 'Classics', autoCollectionId: 'col1', sortMode: 'random' });
+    expect(r.statusCode).toBe(201);
+    const c: Channel = r.json();
+    await app.scheduler.idle(c.id);
+    const sched: ScheduleItem[] = (await req('GET', `/api/channels/${c.id}/schedule?kinds=programme`, viewerToken)).json();
+    expect(sched.length).toBeGreaterThan(0);
+    for (const p of sched) expect(p.jellyfinId === 'm2' || p.jellyfinId!.startsWith('showB-')).toBe(true);
+  });
+
+  it('saves time slots, marathons and blocks, and builds with them', async () => {
+    const show = { itemId: 'showB', type: 'Series', name: 'Show B', weight: 50 };
+    const r = await req('POST', '/api/admin/channels', adminToken, {
+      number: 8,
+      name: 'Rules',
+      content: [{ itemId: 'showA', type: 'Series', name: 'Show A', weight: 50 }],
+      timeSlots: [{ days: [1, 2], time: 19 * 60, content: [show], end: 'natural', start: 'hard' }],
+      marathons: [{ content: [show], time: 21 * 60, repeat: { every: 'day' }, length: { kind: 'episodes', value: 2 }, startFrom: 'last' }],
+      blocks: [{ kind: 'offline', day: 1, start: 23 * 60, duration: 60 }],
+    });
+    expect(r.statusCode).toBe(201);
+    const c: Channel = r.json();
+    expect(c.timeSlots[0].id).toBeTruthy();
+    expect(c.blocks[0].content).toEqual([]);
+    await app.scheduler.idle(c.id);
+    const day = Date.UTC(2026, 11, 14);
+    const sched: ScheduleItem[] = (await req('GET', `/api/channels/${c.id}/schedule?from=${day}&to=${day + 24 * 60 * MIN}`, viewerToken)).json();
+    const at = (h: number) => sched.find((s) => s.start === day + h * 60 * MIN);
+    expect(at(19)?.jellyfinId).toMatch(/^showB-/);
+    expect(at(21)?.jellyfinId).toMatch(/^showB-/);
+    expect(at(23)?.kind).toBe('offline');
+
+    const bad = await req('POST', '/api/admin/channels', adminToken, { number: 9, name: 'Bad', timeSlots: [{ days: [1], time: 19 * 60 + 10, content: [show] }] });
+    expect(bad.statusCode).toBe(400);
+  });
+
+  it('uploads a radio image', async () => {
+    const r = await req('POST', '/api/admin/channels', adminToken, { number: 10, name: 'Radio', kind: 'radio', radioDisplay: 'image' });
+    const c: Channel = r.json();
+    const png = Buffer.from('89504e470d0a1a0a', 'hex');
+    const m = multipart('file', 'bg.png', png);
+    const up = await app.server.inject({ method: 'POST', url: `/api/admin/channels/${c.id}/assets/radioImage`, payload: m.body, headers: m.headers });
+    expect(up.statusCode).toBe(200);
+    const url = up.json().assets.radioImage;
+    expect((await app.server.inject({ method: 'GET', url })).statusCode).toBe(200);
+    const list = (await req('GET', '/api/channels', viewerToken)).json();
+    expect(list.find((x: Channel) => x.id === c.id).assets.radioImage).toBe(url);
+    const bad = multipart('file', 'x.exe', png);
+    expect((await app.server.inject({ method: 'POST', url: `/api/admin/channels/${c.id}/assets/radioImage`, payload: bad.body, headers: bad.headers })).statusCode).toBe(400);
+  });
 });

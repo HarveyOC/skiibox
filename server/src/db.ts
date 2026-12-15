@@ -2,13 +2,15 @@ import Database from 'better-sqlite3';
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import type { Channel, ChannelConfig, Ident, ScheduleItem, ScheduleKind, Settings } from '@skiibox/shared';
-import type { EngineState } from './engine/types.js';
+import type { AssetSlot, Channel, ChannelSummary, ChannelConfig, Ident, ScheduleItem, ScheduleKind, Settings } from '@skiibox/shared';
+import type { BuildState } from './engine/types.js';
 
 export interface StoredChannel extends ChannelConfig {
   id: string;
   logo: string | null;
   idents: Ident[];
+  /** Stored file names by slot. */
+  assets: Partial<Record<AssetSlot, string>>;
 }
 
 export interface NewScheduleRow {
@@ -23,7 +25,7 @@ export interface NewScheduleRow {
   episode: number | null;
   groupKey: string | null;
   /** Engine state after this programme; set on programme rows only. */
-  state: EngineState | null;
+  state: BuildState | null;
 }
 
 interface ScheduleRow {
@@ -40,6 +42,16 @@ interface ScheduleRow {
   episode: number | null;
   state: string | null;
 }
+
+const CHANNEL_DEFAULTS: Partial<ChannelConfig> = {
+  kind: 'tv',
+  radioDisplay: 'visualiser',
+  autoCollectionId: null,
+  hours: null,
+  timeSlots: [],
+  marathons: [],
+  blocks: [],
+};
 
 const DEFAULT_SETTINGS: Settings = { adsLibraryId: null, buildDays: 7 };
 
@@ -76,6 +88,8 @@ export class Store {
       );
       CREATE INDEX IF NOT EXISTS schedule_channel_start ON schedule(channel_id, start);
     `);
+    const cols = (this.db.prepare('PRAGMA table_info(channels)').all() as { name: string }[]).map((c) => c.name);
+    if (!cols.includes('assets')) this.db.exec("ALTER TABLE channels ADD COLUMN assets TEXT NOT NULL DEFAULT '{}'");
     this.db.pragma('foreign_keys = ON');
   }
 
@@ -97,8 +111,10 @@ export class Store {
 
   // ---- Channels ----
 
-  private rowToChannel(r: { id: string; config: string; logo: string | null; idents: string }): StoredChannel {
-    return { ...(JSON.parse(r.config) as ChannelConfig), id: r.id, logo: r.logo, idents: JSON.parse(r.idents) };
+  private rowToChannel(r: { id: string; config: string; logo: string | null; idents: string; assets: string }): StoredChannel {
+    // Fields added after a channel was saved get their defaults.
+    const config = { ...CHANNEL_DEFAULTS, ...(JSON.parse(r.config) as ChannelConfig) };
+    return { ...config, id: r.id, logo: r.logo, idents: JSON.parse(r.idents), assets: JSON.parse(r.assets ?? '{}') };
   }
 
   listChannels(): StoredChannel[] {
@@ -133,6 +149,15 @@ export class Store {
     this.db.prepare('UPDATE channels SET idents = ? WHERE id = ?').run(JSON.stringify(idents), id);
   }
 
+  setAsset(id: string, slot: AssetSlot, file: string | null) {
+    const c = this.getChannel(id);
+    if (!c) return;
+    const assets = { ...c.assets };
+    if (file) assets[slot] = file;
+    else delete assets[slot];
+    this.db.prepare('UPDATE channels SET assets = ? WHERE id = ?').run(JSON.stringify(assets), id);
+  }
+
   deleteChannel(id: string) {
     this.db.prepare('DELETE FROM channels WHERE id = ?').run(id);
   }
@@ -140,7 +165,7 @@ export class Store {
   // ---- Schedule ----
 
   /** End of the last scheduled item, and the engine state from the last programme. */
-  scheduleTail(channelId: string): { end: number; state: EngineState | null } | null {
+  scheduleTail(channelId: string): { end: number; state: unknown } | null {
     const last = this.db
       .prepare('SELECT end FROM schedule WHERE channel_id = ? ORDER BY start DESC LIMIT 1')
       .get(channelId) as { end: number } | undefined;
@@ -244,6 +269,13 @@ function toItem(r: ScheduleRow): ScheduleItem {
 }
 
 export function toPublicChannel(c: StoredChannel): Channel {
-  const { logo, ...rest } = c;
-  return { ...rest, logoUrl: logo ? `/media/logos/${logo}` : null };
+  const { logo, assets, ...rest } = c;
+  const urls: Channel['assets'] = {};
+  for (const [k, v] of Object.entries(assets)) urls[k as AssetSlot] = `/media/assets/${v}`;
+  return { ...rest, logoUrl: logo ? `/media/logos/${logo}` : null, assets: urls };
+}
+
+export function toSummary(c: StoredChannel): ChannelSummary {
+  const p = toPublicChannel(c);
+  return { id: p.id, number: p.number, name: p.name, logoUrl: p.logoUrl, kind: p.kind, radioDisplay: p.radioDisplay, assets: p.assets };
 }

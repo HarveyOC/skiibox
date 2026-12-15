@@ -43,3 +43,16 @@ th { color: var(--muted); font-weight: 500; font-size: 0.85rem; }
 .tree .toggle { width: 1.2rem; display: inline-block; cursor: pointer; color: var(--muted); }
 .logo { max-height: 48px; max-width: 120px; background: #0f1115; padding: 4px; border-radius: 4px; }
 .kind-ad, .kind-ident, .kind-bumper, .kind-standby { color: var(--muted); font-size: 0.9rem; }
+details > summary { cursor: pointer; }
+.week { user-select: none; }
+.week-head { display: grid; grid-template-columns: repeat(7, 1fr); margin-left: 2.5rem; color: var(--muted); font-size: 0.85rem; text-align: center; padding-bottom: 0.3rem; }
+.week-body { display: flex; position: relative; }
+.week-hours { width: 2.5rem; position: relative; color: var(--muted); font-size: 0.7rem; }
+.week-hours div { position: absolute; transform: translateY(-0.4em); }
+.week-cols { flex: 1; position: relative; display: grid; grid-template-columns: repeat(7, 1fr); background: repeating-linear-gradient(to bottom, var(--line) 0 1px, transparent 1px 24px); border: 1px solid var(--line); cursor: crosshair; touch-action: none; }
+.week-col { border-left: 1px solid var(--line); }
+.week-block { position: absolute; border-radius: 4px; font-size: 0.72rem; padding: 2px 4px; overflow: hidden; cursor: grab; color: white; }
+.week-block.offline { background: #5a3a3a; border: 1px solid #a05a5a; }
+.week-block.swap { background: #2e4a7a; border: 1px solid var(--accent); }
+.week-block.selected { outline: 2px solid white; }
+.week-handle { position: absolute; left: 0; right: 0; bottom: 0; height: 6px; cursor: ns-resize; }

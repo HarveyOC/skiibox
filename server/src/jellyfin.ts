@@ -129,6 +129,16 @@ export class Jellyfin {
     });
   }
 
+  /** Direct children of a folder or collection, any type. */
+  children(parentId: string): Promise<JfItem[]> {
+    return this.items({ ParentId: parentId, SortBy: 'SortName' });
+  }
+
+  /** Collections (BoxSets), for auto channels. */
+  collections(): Promise<JfItem[]> {
+    return this.items({ IncludeItemTypes: 'BoxSet', Recursive: 'true', SortBy: 'SortName' });
+  }
+
   /** Playlist entries in playlist order. */
   playlistItems(playlistId: string): Promise<JfItem[]> {
     return this.items({ ParentId: playlistId, IncludeItemTypes: MEDIA_TYPES });

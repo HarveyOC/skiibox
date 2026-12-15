@@ -4,17 +4,18 @@ import { randomUUID } from 'node:crypto';
 import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastify';
 import multipart from '@fastify/multipart';
 import fastifyStatic from '@fastify/static';
-import type { ChannelSummary, GuideChannel, LoginResponse, NowPlaying, ScheduleKind } from '@skiibox/shared';
+import type { AssetSlot, ChannelSummary, GuideChannel, LoginResponse, NowPlaying, ScheduleKind } from '@skiibox/shared';
 import { Auth } from './auth.js';
 import type { Config } from './config.js';
-import { Store, toPublicChannel } from './db.js';
+import { Store, toPublicChannel, toSummary } from './db.js';
 import { Jellyfin, JellyfinError } from './jellyfin.js';
-import { loadAds } from './library.js';
-import { IMAGE_EXT, MediaStore, probeDurationMs, VIDEO_EXT } from './media.js';
+import { collectionContent, loadAds } from './library.js';
+import { AUDIO_EXT, IMAGE_EXT, MediaStore, probeDurationMs, VIDEO_EXT } from './media.js';
 import { Scheduler } from './scheduler.js';
 import * as validate from './validate.js';
 
 const HOUR = 60 * 60 * 1000;
+const ASSET_SLOTS: Record<AssetSlot, string[]> = { radioImage: IMAGE_EXT };
 const MAX_UPLOAD = 500 * 1024 * 1024;
 
 export interface App {
@@ -67,6 +68,7 @@ export async function buildApp(config: Config, opts: FastifyServerOptions & { no
   // Logos and idents are fetched by <img>/<video> tags, which can't send auth headers.
   await server.register(fastifyStatic, { root: media.logos, prefix: '/media/logos/', decorateReply: false });
   await server.register(fastifyStatic, { root: media.idents, prefix: '/media/idents/', decorateReply: false });
+  await server.register(fastifyStatic, { root: media.assets, prefix: '/media/assets/', decorateReply: false });
 
   // ---- Any signed-in user (clients) ----
 
@@ -79,10 +81,7 @@ export async function buildApp(config: Config, opts: FastifyServerOptions & { no
       store
         .listChannels()
         .filter((c) => c.enabled)
-        .map((c) => {
-          const p = toPublicChannel(c);
-          return { id: p.id, number: p.number, name: p.name, logoUrl: p.logoUrl };
-        }),
+        .map(toSummary),
     );
 
     api.get('/api/channels/:id/now', async (req, reply): Promise<NowPlaying | void> => {
@@ -112,16 +111,7 @@ export async function buildApp(config: Config, opts: FastifyServerOptions & { no
       return store
         .listChannels()
         .filter((c) => c.enabled)
-        .map((c) => {
-          const p = toPublicChannel(c);
-          return {
-            id: p.id,
-            number: p.number,
-            name: p.name,
-            logoUrl: p.logoUrl,
-            programmes: store.itemsBetween(c.id, from, to, ['programme']),
-          };
-        });
+        .map((c) => ({ ...toSummary(c), programmes: store.itemsBetween(c.id, from, to, ['programme']) }));
     });
   });
 
@@ -151,6 +141,23 @@ export async function buildApp(config: Config, opts: FastifyServerOptions & { no
       return [...tags].map(([name, count]) => ({ name, count })).sort((a, b) => a.name.localeCompare(b.name));
     });
 
+    /** Episodes of a show or season in broadcast order, for choosing a marathon's start. */
+    admin.get('/api/library/episodes', async (req) => {
+      const { parentId } = req.query as { parentId?: string };
+      if (!parentId) throw new validate.ValidationError('parentId is required');
+      const items = await jf.descendants(parentId);
+      return items
+        .filter((i) => i.Type === 'Episode')
+        .sort((a, b) => (a.ParentIndexNumber ?? 0) - (b.ParentIndexNumber ?? 0) || (a.IndexNumber ?? 0) - (b.IndexNumber ?? 0))
+        .map((i) => ({ id: i.Id, name: i.Name, season: i.ParentIndexNumber, episode: i.IndexNumber }));
+    });
+
+    admin.get('/api/library/collections', async () =>
+      (await jf.collections()).map((c) => ({ id: c.Id, name: c.Name })),
+    );
+    /** What an auto channel's collection holds right now. */
+    admin.get('/api/library/collections/:id/content', async (req) => collectionContent(jf, (req.params as { id: string }).id));
+
     admin.get('/api/admin/channels', async () => store.listChannels().map(toPublicChannel));
 
     admin.get('/api/admin/channels/:id', async (req, reply) => {
@@ -176,6 +183,30 @@ export async function buildApp(config: Config, opts: FastifyServerOptions & { no
       return toPublicChannel(store.getChannel(id)!);
     });
 
+    admin.post('/api/admin/channels/:id/assets/:slot', async (req, reply) => {
+      const { id, slot } = req.params as { id: string; slot: AssetSlot };
+      const c = store.getChannel(id);
+      if (!c) return reply.code(404).send({ error: 'No such channel' });
+      if (!ASSET_SLOTS[slot]) throw new validate.ValidationError('Unknown upload');
+      const file = await req.file();
+      if (!file) throw new validate.ValidationError('Attach a file');
+      const name = await media.save(file, media.assets, ASSET_SLOTS[slot]).catch((e: Error) => {
+        throw new validate.ValidationError(e.message);
+      });
+      media.remove(media.assets, c.assets[slot] ?? null);
+      store.setAsset(id, slot, name);
+      return toPublicChannel(store.getChannel(id)!);
+    });
+
+    admin.delete('/api/admin/channels/:id/assets/:slot', async (req, reply) => {
+      const { id, slot } = req.params as { id: string; slot: AssetSlot };
+      const c = store.getChannel(id);
+      if (!c) return reply.code(404).send({ error: 'No such channel' });
+      media.remove(media.assets, c.assets[slot] ?? null);
+      store.setAsset(id, slot, null);
+      return toPublicChannel(store.getChannel(id)!);
+    });
+
     admin.delete('/api/admin/channels/:id', async (req, reply) => {
       const { id } = req.params as { id: string };
       const c = store.getChannel(id);
@@ -183,6 +214,7 @@ export async function buildApp(config: Config, opts: FastifyServerOptions & { no
       await scheduler.idle(id);
       store.deleteChannel(id);
       media.remove(media.logos, c.logo);
+      for (const f of Object.values(c.assets)) media.remove(media.assets, f ?? null);
       for (const i of c.idents) media.remove(media.idents, i.file);
       return reply.code(204).send();
     });

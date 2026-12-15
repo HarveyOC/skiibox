@@ -30,6 +30,71 @@ export interface ContentSelection {
   seriesName?: string;
   /** 1–100, default 50. */
   weight: number;
+  /** Keep this item inside a daily window. Programmes must finish by the end. */
+  hours?: HoursWindow;
+  /** Seasonal: only airs between these dates (MM-DD), easing in and out. */
+  seasonal?: { from: string; to: string };
+}
+
+/** Minutes after local midnight. If end <= start the window runs overnight. */
+export interface HoursWindow {
+  start: number;
+  end: number;
+}
+
+/** 0 = Sunday … 6 = Saturday. */
+export type Weekday = number;
+
+export interface TimeSlot {
+  id: string;
+  days: Weekday[];
+  /** Minutes after midnight, on the hour or half hour. */
+  time: number;
+  /** A show, movies or a collection. Shows play in order, anything else at random. */
+  content: ContentSelection[];
+  /** 'natural' = one programme; a number = keep going until that time (minutes after midnight). */
+  end: 'natural' | number;
+  /** Gentle waits for the current programme to end; hard cuts it off. */
+  start: 'gentle' | 'hard';
+}
+
+export interface Repeat {
+  every: 'day' | 'week' | 'fortnight' | 'month';
+  /** Week, fortnight and month-by-weekday. */
+  weekday?: Weekday;
+  /** Fortnight: a date (YYYY-MM-DD) the marathon runs on. */
+  anchor?: string;
+  /** Month: "the 14th" (date) or "first Saturday" (weekday). */
+  monthMode?: 'date' | 'weekday';
+  /** Month by date: 1–31. */
+  day?: number;
+  /** Month by weekday: 1–4, or 5 for the last one. */
+  nth?: number;
+}
+
+export interface Marathon {
+  id: string;
+  /** One show, or some of its seasons or episodes. */
+  content: ContentSelection[];
+  /** Minutes after midnight. */
+  time: number;
+  repeat: Repeat;
+  length: { kind: 'episodes' | 'minutes'; value: number };
+  startFrom: 'last' | 'episode' | 'random';
+  startEpisodeId?: string;
+}
+
+/** A block on the weekly grid: off air, or a different content pool. */
+export interface ScheduleBlock {
+  id: string;
+  kind: 'offline' | 'swap';
+  day: Weekday;
+  /** Minutes after midnight. */
+  start: number;
+  /** Minutes, up to 24 hours. May run past midnight. */
+  duration: number;
+  /** Swap blocks only. */
+  content: ContentSelection[];
 }
 
 export interface BreakSettings {
@@ -48,6 +113,11 @@ export interface ChannelConfig {
   number: number;
   name: string;
   enabled: boolean;
+  kind: 'tv' | 'radio';
+  /** Radio: what the screen shows. */
+  radioDisplay: 'visualiser' | 'image';
+  /** Auto channel: content follows this Jellyfin collection. */
+  autoCollectionId: string | null;
   sortMode: SortMode;
   /** Episodes in a row for block modes. */
   blockSize: number;
@@ -58,6 +128,11 @@ export interface ChannelConfig {
   maxMoviesPerDay: number | null;
   content: ContentSelection[];
   breaks: BreakSettings;
+  /** Keep the whole channel inside a daily window; off air outside it. */
+  hours: HoursWindow | null;
+  timeSlots: TimeSlot[];
+  marathons: Marathon[];
+  blocks: ScheduleBlock[];
 }
 
 export interface Ident {
@@ -70,17 +145,26 @@ export interface Ident {
 export interface Channel extends ChannelConfig {
   id: string;
   logoUrl: string | null;
+  /** Uploaded files by slot, as URLs. */
+  assets: ChannelAssets;
   idents: Ident[];
 }
+
+/** Per-channel uploads besides the logo and idents. */
+export type AssetSlot = 'radioImage';
+export type ChannelAssets = Partial<Record<AssetSlot, string>>;
 
 export interface ChannelSummary {
   id: string;
   number: number;
   name: string;
   logoUrl: string | null;
+  kind: 'tv' | 'radio';
+  radioDisplay: 'visualiser' | 'image';
+  assets: ChannelAssets;
 }
 
-export type ScheduleKind = 'programme' | 'ad' | 'ident' | 'bumper' | 'standby';
+export type ScheduleKind = 'programme' | 'ad' | 'ident' | 'bumper' | 'standby' | 'offline';
 
 export interface ScheduleItem {
   id: number;

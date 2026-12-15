@@ -59,6 +59,8 @@ export interface BuildState {
   done: string[];
   /** Start of the programme this state follows. */
   at: number;
+  /** Programme time and count since the last ad break, for the minimum gap between ads. */
+  gap?: { ms: number; count: number };
 }
 
 export const emptyBuildState = (): BuildState => ({ main: emptyState(), subs: {}, done: [], at: 0 });

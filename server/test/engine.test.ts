@@ -34,7 +34,7 @@ const movie = (key: string): Group => ({
   items: [{ id: key, name: key, type: 'Movie', runtimeMs: 90 * MIN, seriesName: null, season: null, episode: null }],
 });
 
-function cfg(over: Partial<ChannelConfig> = {}): ChannelConfig {
+function cfg(over: Omit<Partial<ChannelConfig>, 'breaks'> & { breaks?: Partial<ChannelConfig['breaks']> } = {}): ChannelConfig {
   return {
     number: 1,
     name: 'Test',
@@ -56,7 +56,7 @@ function cfg(over: Partial<ChannelConfig> = {}): ChannelConfig {
     blocks: [],
     screen: DEFAULT_SCREEN,
     ...over,
-    breaks: { enabled: false, alignment: 0, adsPerBreak: 2, adCategories: [], identPosition: 'none', bumperSeconds: 0, ...over.breaks },
+    breaks: { enabled: false, alignment: 0, adsPerBreak: 2, adCategories: [], identPosition: 'none', bumperSeconds: 0, minGap: { mode: 'off', minutes: 30, programmes: 2 }, ...over.breaks },
   };
 }
 
@@ -224,6 +224,43 @@ describe('5-minute starts', () => {
     const bumper = rows.find((r) => r.kind === 'bumper')!;
     expect(bumper.end - bumper.start).toBe(45_000);
     expect(rows.some((r) => r.kind === 'standby')).toBe(true);
+  });
+});
+
+describe('minimum gap between ad breaks', () => {
+  const ads = Array.from({ length: 6 }, (_, i) => ({ id: `ad${i}`, name: 'ad', type: 'Video', runtimeMs: 30_000, seriesName: null, season: null, episode: null }));
+  const breaksAfter = (rows: { kind: string }[]) => {
+    const out: boolean[] = [];
+    rows.forEach((r, i) => r.kind === 'programme' && out.push(rows[i + 1]?.kind === 'ad'));
+    return out.slice(0, -1);
+  };
+  it('runs programmes straight on until N programmes have aired', () => {
+    const c = cfg({ breaks: { enabled: true, alignment: 0, adsPerBreak: 2, minGap: { mode: 'programmes', minutes: 30, programmes: 3 } } });
+    const { rows } = run(c, [show('A', 20)], 4, { ads });
+    expect(breaksAfter(rows).slice(0, 6)).toEqual([false, false, true, false, false, true]);
+    // Without a break, the next programme starts the moment the last one ends.
+    const progs = rows.filter((r) => r.kind === 'programme');
+    expect(progs[1].start).toBe(progs[0].end);
+  });
+  it('waits for enough programme time', () => {
+    // 22-minute episodes, 40 minutes needed: a break after every second episode.
+    const c = cfg({ breaks: { enabled: true, alignment: 0, adsPerBreak: 2, minGap: { mode: 'minutes', minutes: 40, programmes: 1 } } });
+    const { rows } = run(c, [show('A', 20)], 4, { ads });
+    expect(breaksAfter(rows).slice(0, 4)).toEqual([false, true, false, true]);
+  });
+  it('needs both when set to both', () => {
+    const c = cfg({ breaks: { enabled: true, alignment: 0, adsPerBreak: 2, minGap: { mode: 'both', minutes: 60, programmes: 2 } } });
+    const { rows } = run(c, [show('A', 20)], 5, { ads });
+    expect(breaksAfter(rows).slice(0, 6)).toEqual([false, false, true, false, false, true]);
+  });
+  it('carries the count into the next build', () => {
+    const c = cfg({ breaks: { enabled: true, alignment: 0, adsPerBreak: 2, minGap: { mode: 'programmes', minutes: 30, programmes: 3 } } });
+    const first = run(c, [show('A', 20)], 0.5, { ads }); // two episodes, no break yet
+    const last = first.progs[first.progs.length - 1];
+    expect(first.rows.some((r) => r.kind === 'ad')).toBe(false);
+    const second = run(c, [show('A', 20)], 1, { ads, state: structuredClone(last.state!), from: last.start });
+    // Resumes at the second episode (count 1 before it), so the third episode completes the three.
+    expect(second.rows.slice(0, 3).map((r) => r.kind)).toEqual(['programme', 'programme', 'ad']);
   });
 });
 

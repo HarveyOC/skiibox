@@ -261,6 +261,11 @@ export function channelConfig(body: any): ChannelConfig {
       adCategories: Array.isArray(b.adCategories) ? b.adCategories.map(String) : [],
       identPosition: oneOf(b.identPosition, IDENT_POSITIONS, 'none', 'breaks.identPosition'),
       bumperSeconds: bumper,
+      minGap: {
+        mode: oneOf(b.minGap?.mode, ['off', 'minutes', 'programmes', 'both'] as const, 'off', 'breaks.minGap.mode'),
+        minutes: int(b.minGap?.minutes, 1, 600, 30, 'breaks.minGap.minutes'),
+        programmes: int(b.minGap?.programmes, 1, 50, 2, 'breaks.minGap.programmes'),
+      },
     },
     hours: body.hours ? hours(body.hours, 'hours') : null,
     timeSlots: timeSlots(body.timeSlots),

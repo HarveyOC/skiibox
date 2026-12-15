@@ -107,6 +107,16 @@ export interface BreakSettings {
   identPosition: IdentPosition;
   /** Full-screen "coming up next" bumper length, 0 = off, otherwise up to 45 seconds. With alignment it shrinks to fit the gap. */
   bumperSeconds: number;
+  /** Ads only once enough programme time and/or programmes have aired since the last ad break. Until then programmes run straight on. */
+  minGap: MinAdGap;
+}
+
+export interface MinAdGap {
+  mode: 'off' | 'minutes' | 'programmes' | 'both';
+  /** Programme minutes since the last ad break. */
+  minutes: number;
+  /** Programmes since the last ad break. */
+  programmes: number;
 }
 
 export interface ChannelConfig {

@@ -145,6 +145,18 @@ class Builder {
     });
     if (this.t >= stop) return;
     const breaks: BreakSettings = this.input.cfg.breaks;
+    if (!breaks.enabled) return;
+    // Minimum gap between ad breaks: until it's met, the next programme follows straight on.
+    const gap = (this.state.gap ??= { ms: 0, count: 0 });
+    gap.ms += this.t - start;
+    gap.count += 1;
+    const g = breaks.minGap;
+    const mode = g?.mode ?? 'off';
+    const timeOk = mode === 'off' || mode === 'programmes' || gap.ms >= g.minutes * 60_000;
+    const countOk = mode === 'off' || mode === 'minutes' || gap.count >= g.programmes;
+    if (!timeOk || !countOk) return;
+    gap.ms = 0;
+    gap.count = 0;
     for (const r of planBreak(this.t, breaks, this.input.idents, this.input.ads, this.input.rng)) {
       if (r.start >= stop) break;
       this.push({ ...r, end: Math.min(r.end, stop) });

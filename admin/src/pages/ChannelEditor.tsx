@@ -42,7 +42,7 @@ const blank = (): ChannelConfig => ({
   balance: 'off',
   maxMoviesPerDay: null,
   content: [],
-  breaks: { enabled: false, alignment: 30, adsPerBreak: 3, adCategories: [], identPosition: 'start', bumperSeconds: 0 },
+  breaks: { enabled: false, alignment: 30, adsPerBreak: 3, adCategories: [], identPosition: 'start', bumperSeconds: 0, minGap: { mode: 'off', minutes: 30, programmes: 2 } },
 });
 
 export function ChannelEditor({ channelId }: { channelId: string | null }) {
@@ -75,6 +75,7 @@ export function ChannelEditor({ channelId }: { channelId: string | null }) {
   if (!cfg) return <p className="muted">{status || 'Loading…'}</p>;
   const set = (patch: Partial<ChannelConfig>) => setCfg({ ...cfg, ...patch });
   const setBreaks = (patch: Partial<ChannelConfig['breaks']>) => set({ breaks: { ...cfg.breaks, ...patch } });
+  const gap = cfg.breaks.minGap ?? { mode: 'off', minutes: 30, programmes: 2 };
 
   const save = async () => {
     setBusy(true);
@@ -302,6 +303,28 @@ export function ChannelEditor({ channelId }: { channelId: string | null }) {
                 }}
               />
             </label>
+            <label>
+              Minimum between ad breaks
+              <select value={gap.mode} onChange={(e) => setBreaks({ minGap: { ...gap, mode: e.target.value as typeof gap.mode } })}>
+                <option value="off">None (break after every programme)</option>
+                <option value="minutes">Minutes of programmes</option>
+                <option value="programmes">Number of programmes</option>
+                <option value="both">Both</option>
+              </select>
+            </label>
+            {(gap.mode === 'minutes' || gap.mode === 'both') && (
+              <label>
+                At least this many minutes of programmes
+                <input type="number" min={1} max={600} value={gap.minutes} onChange={(e) => setBreaks({ minGap: { ...gap, minutes: Math.max(1, Number(e.target.value) || 1) } })} />
+              </label>
+            )}
+            {(gap.mode === 'programmes' || gap.mode === 'both') && (
+              <label>
+                At least this many programmes
+                <input type="number" min={1} max={50} value={gap.programmes} onChange={(e) => setBreaks({ minGap: { ...gap, programmes: Math.max(1, Number(e.target.value) || 1) } })} />
+              </label>
+            )}
+            {gap.mode !== 'off' && <div className="muted">Until then, the next programme starts straight away, with no idents or bumper.</div>}
             <div>
               <div className="muted" style={{ fontSize: '0.85rem', marginBottom: '0.3rem' }}>
                 Ad categories

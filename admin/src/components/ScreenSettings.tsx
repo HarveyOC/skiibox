@@ -111,7 +111,7 @@ export function ScreenSettings({ value, onChange, channel, upload, remove, busy 
             <label>
               Style
               <select value={c.style} onChange={(e) => set('cue', { style: e.target.value as Screen['cue']['style'] })}>
-                <option value="ticker">Rotating ticker</option>
+                <option value="ticker">Scrolling bars</option>
                 <option value="image">Uploaded image</option>
               </select>
             </label>

@@ -34,7 +34,8 @@ const blank = (): ChannelConfig => ({
   timeSlots: [],
   marathons: [],
   blocks: [],
-  screen: DEFAULT_SCREEN,
+  // New channels: "next" strip on, cue mark for the last 60 seconds before a break.
+  screen: { ...DEFAULT_SCREEN, overlayBumper: { ...DEFAULT_SCREEN.overlayBumper, enabled: true }, cue: { ...DEFAULT_SCREEN.cue, enabled: true, secondsBeforeEnd: 60 } },
   sortMode: 'random',
   blockSize: 2,
   episodeStart: 'first',
@@ -42,7 +43,7 @@ const blank = (): ChannelConfig => ({
   balance: 'off',
   maxMoviesPerDay: null,
   content: [],
-  breaks: { enabled: false, alignment: 30, adsPerBreak: 3, adCategories: [], identPosition: 'start', bumperSeconds: 0, minGap: { mode: 'off', minutes: 30, programmes: 2 } },
+  breaks: { enabled: true, alignment: 5, adsPerBreak: 3, adCategories: [], identPosition: 'both', bumperSeconds: 0, bumperMinSeconds: 0, minGap: { mode: 'minutes', minutes: 45, programmes: 2 } },
 });
 
 export function ChannelEditor({ channelId }: { channelId: string | null }) {
@@ -291,7 +292,7 @@ export function ChannelEditor({ channelId }: { channelId: string | null }) {
               </select>
             </label>
             <label>
-              {cfg.breaks.alignment ? 'Longest "coming up next" bumper (seconds, 0 = off)' : '"Coming up next" bumper (seconds, 0 = off)'}
+              Longest "coming up next" bumper (seconds, 0 = off)
               <input
                 type="number"
                 min={0}
@@ -304,18 +305,20 @@ export function ChannelEditor({ channelId }: { channelId: string | null }) {
                 }}
               />
             </label>
-            {cfg.breaks.alignment > 0 && cfg.breaks.bumperSeconds > 0 && (
-              <label>
-                Shortest bumper (seconds)
-                <input
-                  type="number"
-                  min={0}
-                  max={cfg.breaks.bumperSeconds}
-                  value={cfg.breaks.bumperMinSeconds ?? 0}
-                  onChange={(e) => setBreaks({ bumperMinSeconds: Math.min(cfg.breaks.bumperSeconds, Math.max(0, Number(e.target.value) || 0)) })}
-                />
-              </label>
-            )}
+            <label>
+              {cfg.breaks.alignment ? 'Shortest bumper (seconds)' : 'Shortest bumper (seconds, used with timed starts)'}
+              <input
+                type="number"
+                min={0}
+                max={100}
+                value={cfg.breaks.bumperMinSeconds ?? 0}
+                onChange={(e) => {
+                  const min = Math.min(100, Math.max(0, Number(e.target.value) || 0));
+                  // Raise the longest to match, so the pair always makes sense.
+                  setBreaks({ bumperMinSeconds: min, bumperSeconds: Math.max(cfg.breaks.bumperSeconds, min && Math.max(10, min)) });
+                }}
+              />
+            </label>
             <label>
               Minimum between ad breaks
               <select value={gap.mode} onChange={(e) => setBreaks({ minGap: { ...gap, mode: e.target.value as typeof gap.mode } })}>

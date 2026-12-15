@@ -237,8 +237,10 @@ export function channelConfig(body: any): ChannelConfig {
   const name = String(body.name ?? '').trim();
   if (!name) throw new ValidationError('name is required');
   const b = body.breaks ?? {};
-  const bumper = int(b.bumperSeconds, 0, 45, 0, 'breaks.bumperSeconds');
-  if (bumper > 0 && bumper < 10) throw new ValidationError('breaks.bumperSeconds must be 0 or 10 to 45');
+  const bumper = int(b.bumperSeconds, 0, 100, 0, 'breaks.bumperSeconds');
+  if (bumper > 0 && bumper < 10) throw new ValidationError('breaks.bumperSeconds must be 0 or 10 to 100');
+  const bumperMin = int(b.bumperMinSeconds, 0, 100, 0, 'breaks.bumperMinSeconds');
+  if (bumperMin > bumper) throw new ValidationError('The shortest bumper must not be longer than the longest');
   return {
     number: int(body.number ?? null, 1, 9999, 0, 'number'),
     name,
@@ -261,6 +263,7 @@ export function channelConfig(body: any): ChannelConfig {
       adCategories: Array.isArray(b.adCategories) ? b.adCategories.map(String) : [],
       identPosition: oneOf(b.identPosition, IDENT_POSITIONS, 'none', 'breaks.identPosition'),
       bumperSeconds: bumper,
+      bumperMinSeconds: bumperMin,
       minGap: {
         mode: oneOf(b.minGap?.mode, ['off', 'minutes', 'programmes', 'both'] as const, 'off', 'breaks.minGap.mode'),
         minutes: int(b.minGap?.minutes, 1, 600, 30, 'breaks.minGap.minutes'),

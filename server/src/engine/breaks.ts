@@ -34,8 +34,8 @@ export const MIN_BREAK_MS = 60_000;
 /**
  * Plans the break that follows a programme ending at `t`:
  * start ident, ads, filler, "coming up next" bumper, end ident. Returns contiguous rows.
- * With alignment, ads fill most of the gap and the bumper stretches or shrinks (up to the channel's
- * bumper length) so the end ident finishes exactly on the mark.
+ * With alignment, ads fill most of the gap and the bumper stretches or shrinks (between the channel's
+ * shortest and longest bumper) so the end ident finishes exactly on the mark.
  */
 export function planBreak(t: number, cfg: BreakSettings, idents: Ident[], ads: EngineItem[], rng: Rng): NewScheduleRow[] {
   if (!cfg.enabled) return [];
@@ -43,6 +43,7 @@ export function planBreak(t: number, cfg: BreakSettings, idents: Ident[], ads: E
   const startIdent = cfg.identPosition === 'start' || cfg.identPosition === 'both' ? pickIdent() : null;
   const endIdent = cfg.identPosition === 'end' || cfg.identPosition === 'both' ? pickIdent() : null;
   const maxBumperMs = Math.max(0, cfg.bumperSeconds) * 1000;
+  const minBumperMs = Math.min(maxBumperMs, Math.max(0, cfg.bumperMinSeconds ?? 0) * 1000);
   const identsMs = (startIdent?.durationMs ?? 0) + (endIdent?.durationMs ?? 0);
 
   let chosen: EngineItem[] = [];
@@ -50,17 +51,18 @@ export function planBreak(t: number, cfg: BreakSettings, idents: Ident[], ads: E
   let bumperMs = maxBumperMs;
   const pool = shuffle(ads.filter((a) => a.runtimeMs > 0), rng);
   if (cfg.alignment > 0) {
-    const mark = nextMark(t + Math.max(MIN_BREAK_MS, identsMs), cfg.alignment);
-    let remaining = mark - t - identsMs;
+    // Leave room for the shortest bumper before filling with ads.
+    const mark = nextMark(t + Math.max(MIN_BREAK_MS, identsMs + minBumperMs), cfg.alignment);
+    let remaining = mark - t - identsMs - minBumperMs;
     for (const ad of pool) {
       if (ad.runtimeMs <= remaining) {
         chosen.push(ad);
         remaining -= ad.runtimeMs;
       }
     }
-    // The bumper takes what the ads leave, up to its length; anything more is filler.
-    bumperMs = Math.min(remaining, maxBumperMs);
-    leftover = remaining - bumperMs;
+    // The bumper takes what the ads leave, between its shortest and longest; anything more is filler.
+    bumperMs = minBumperMs + Math.min(remaining, maxBumperMs - minBumperMs);
+    leftover = mark - t - identsMs - chosen.reduce((a, ad) => a + ad.runtimeMs, 0) - bumperMs;
   } else {
     chosen = pool.slice(0, Math.min(10, Math.max(1, cfg.adsPerBreak)));
   }

@@ -291,18 +291,31 @@ export function ChannelEditor({ channelId }: { channelId: string | null }) {
               </select>
             </label>
             <label>
-              {cfg.breaks.alignment ? '"Coming up next" bumper, up to (seconds, 0 = off)' : '"Coming up next" bumper (seconds, 0 = off)'}
+              {cfg.breaks.alignment ? 'Longest "coming up next" bumper (seconds, 0 = off)' : '"Coming up next" bumper (seconds, 0 = off)'}
               <input
                 type="number"
                 min={0}
-                max={45}
+                max={100}
                 value={cfg.breaks.bumperSeconds}
                 onChange={(e) => {
                   const v = Number(e.target.value);
-                  setBreaks({ bumperSeconds: v <= 0 ? 0 : Math.min(45, Math.max(10, v)) });
+                  const max = v <= 0 ? 0 : Math.min(100, Math.max(10, v));
+                  setBreaks({ bumperSeconds: max, bumperMinSeconds: Math.min(cfg.breaks.bumperMinSeconds ?? 0, max) });
                 }}
               />
             </label>
+            {cfg.breaks.alignment > 0 && cfg.breaks.bumperSeconds > 0 && (
+              <label>
+                Shortest bumper (seconds)
+                <input
+                  type="number"
+                  min={0}
+                  max={cfg.breaks.bumperSeconds}
+                  value={cfg.breaks.bumperMinSeconds ?? 0}
+                  onChange={(e) => setBreaks({ bumperMinSeconds: Math.min(cfg.breaks.bumperSeconds, Math.max(0, Number(e.target.value) || 0)) })}
+                />
+              </label>
+            )}
             <label>
               Minimum between ad breaks
               <select value={gap.mode} onChange={(e) => setBreaks({ minGap: { ...gap, mode: e.target.value as typeof gap.mode } })}>

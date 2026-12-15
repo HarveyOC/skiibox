@@ -225,6 +225,19 @@ describe('5-minute starts', () => {
     expect(bumper.end - bumper.start).toBe(45_000);
     expect(rows.some((r) => r.kind === 'standby')).toBe(true);
   });
+
+  it('keeps the bumper between its shortest and longest', () => {
+    const mm = cfg({ breaks: { enabled: true, alignment: 5, adsPerBreak: 3, identPosition: 'both', bumperSeconds: 100, bumperMinSeconds: 40 } });
+    for (const len of [21 * MIN + 10_000, 21 * MIN + 50_000, 22 * MIN, 23 * MIN + 30_000]) {
+      const { rows } = run(mm, [odd(len)], 1, { ads: ads30, idents: [id5] });
+      expectContiguous(rows);
+      const next = rows.findIndex((r, i) => i > 0 && r.kind === 'programme');
+      expect(rows[next].start % (5 * MIN)).toBe(0);
+      const bumper = rows.slice(0, next).find((r) => r.kind === 'bumper')!;
+      expect(bumper.end - bumper.start).toBeGreaterThanOrEqual(40_000);
+      expect(bumper.end - bumper.start).toBeLessThanOrEqual(100_000);
+    }
+  });
 });
 
 describe('minimum gap between ad breaks', () => {

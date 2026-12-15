@@ -105,8 +105,10 @@ export interface BreakSettings {
   /** Jellyfin tags on items in the ads library. */
   adCategories: string[];
   identPosition: IdentPosition;
-  /** Full-screen "coming up next" bumper length, 0 = off, otherwise up to 45 seconds. With alignment it shrinks to fit the gap. */
+  /** Longest "coming up next" bumper: 0 = off, otherwise 10–100 seconds. Without alignment the bumper is this long. */
   bumperSeconds: number;
+  /** Shortest bumper with alignment (0 up to bumperSeconds). Room for it is kept before ads are added. */
+  bumperMinSeconds?: number;
   /** Ads only once enough programme time and/or programmes have aired since the last ad break. Until then programmes run straight on. */
   minGap: MinAdGap;
 }

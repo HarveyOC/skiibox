@@ -161,6 +161,9 @@ describe('channels and schedule', () => {
     const guide = (await req('GET', '/api/guide', viewerToken)).json();
     expect(guide).toHaveLength(1);
     expect(guide[0].programmes.every((p: ScheduleItem) => p.kind === 'programme')).toBe(true);
+    // Breaks are folded into the programme before them, so the guide reads back to back.
+    const progs: ScheduleItem[] = guide[0].programmes;
+    for (let i = 1; i < progs.length; i++) expect(progs[i].start).toBe(progs[i - 1].end);
   });
 
   it('rebuilds after an edit without cutting what is airing', async () => {

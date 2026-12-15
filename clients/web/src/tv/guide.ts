@@ -279,7 +279,8 @@ export class Guide {
     const m = this.m!;
     clearTimeout(this.artTimer);
     m.logo.classList.remove('on');
-    m.title.classList.remove('hide');
+    // The show's logo stands in for its name; the name only appears if there's no logo.
+    m.title.classList.toggle('hide', !!id);
     if (!id) {
       m.backs.forEach((b) => b.classList.remove('on'));
       return;
@@ -301,7 +302,9 @@ export class Guide {
         m.logo.classList.add('on');
         m.title.classList.add('hide');
       };
-      m.logo.onerror = null;
+      m.logo.onerror = () => {
+        if (this.artId === id) m.title.classList.remove('hide');
+      };
       m.logo.src = `/api/art/${encodeURIComponent(id)}/logo`;
     }, 150);
   }

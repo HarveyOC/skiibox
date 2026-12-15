@@ -200,6 +200,14 @@ export async function buildApp(config: Config, opts: FastifyServerOptions & { no
     });
 
     /** EPG: programmes for every channel in a window (default: next 6 hours). */
+    /** Programmes for the guide, each stretched over the break after it so they read back to back. Off-air time stays a gap. */
+    function guideProgrammes(channelId: string, from: number, to: number) {
+      const items = store.itemsBetween(channelId, from, to + 6 * HOUR, ['programme', 'offline']);
+      return items
+        .map((p, i) => (p.kind === 'programme' && items[i + 1] ? { ...p, end: items[i + 1].start } : p))
+        .filter((p) => p.kind === 'programme' && p.start < to);
+    }
+
     api.get('/api/guide', async (req): Promise<GuideChannel[]> => {
       const q = req.query as { from?: string; to?: string };
       const from = q.from ? Number(q.from) : now();
@@ -207,7 +215,7 @@ export async function buildApp(config: Config, opts: FastifyServerOptions & { no
       return store
         .listChannels()
         .filter((c) => c.enabled)
-        .map((c) => ({ ...toSummary(c), programmes: store.itemsBetween(c.id, from, to, ['programme']) }));
+        .map((c) => ({ ...toSummary(c), programmes: guideProgrammes(c.id, from, to) }));
     });
   });
 

@@ -8,7 +8,7 @@ The server never transcodes or encodes video.
 server/   scheduler, API and Dockerfile
 admin/    admin web UI (served by the server)
 shared/   types shared by server, admin and clients
-clients/  TV and web clients (web/ is the browser player)
+clients/  TV and web clients (web/ is the browser player and TV interface, webos/ the LG app)
 ```
 
 ## Run it
@@ -27,6 +27,7 @@ clients/  TV and web clients (web/ is the browser player)
 
 5. Watch channels in a browser at `http://<docker-machine-ip>:8080/watch` (any Jellyfin user).
    It direct-plays from Jellyfin and asks Jellyfin to transcode only when the browser can't play a file.
+6. On an LG TV, install the webOS app: see `clients/webos/README.md`.
 
 Settings, schedules, logos and idents are kept in `./data`.
 

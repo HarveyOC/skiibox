@@ -1,0 +1,171 @@
+// Programme guide: channels down the left, time across. Fetches six hours and shows two at a time.
+import type { GuideChannel, ScheduleItem } from '@skiibox/shared';
+import { label } from '../player';
+import type { Key } from './keys';
+import { clock, h } from './util';
+
+const HALF_HOUR = 30 * 60_000;
+const SPAN = 6 * 60 * 60_000; // data fetched per open
+const VIEW = 4 * HALF_HOUR; // visible width
+const ROWS = 7; // visible rows
+
+export class Guide {
+  readonly el = h('div', { className: 'guide' });
+  private channels: GuideChannel[] = [];
+  private from = 0;
+  private viewStart = 0;
+  private row = 0;
+  private top = 0;
+  /** The time the cursor sits at; Left/Right move it between programmes. */
+  private at = 0;
+
+  constructor(
+    private api: <T>(path: string) => Promise<T>,
+    private onTune: (channelId: string) => void,
+  ) {}
+
+  async open(currentChannelId: string | undefined) {
+    this.el.hidden = false;
+    this.el.replaceChildren(h('div', { className: 'guide-msg' }, 'Loading guide…'));
+    const now = Date.now();
+    this.from = Math.floor(now / HALF_HOUR) * HALF_HOUR;
+    try {
+      this.channels = await this.api<GuideChannel[]>(`/api/guide?from=${this.from}&to=${this.from + SPAN}`);
+    } catch (ex) {
+      this.el.replaceChildren(h('div', { className: 'guide-msg' }, (ex as Error).message));
+      return;
+    }
+    this.channels.sort((a, b) => a.number - b.number);
+    if (!this.channels.length) {
+      this.el.replaceChildren(h('div', { className: 'guide-msg' }, 'No channels yet.'));
+      return;
+    }
+    this.viewStart = this.from;
+    this.at = now;
+    this.row = Math.max(0, this.channels.findIndex((c) => c.id === currentChannelId));
+    this.top = Math.max(0, Math.min(this.row - 2, this.channels.length - ROWS));
+    this.render();
+  }
+
+  close() {
+    this.el.hidden = true;
+  }
+
+  get isOpen() {
+    return !this.el.hidden;
+  }
+
+  /** Returns true when the key was used. */
+  handle(key: Key): boolean {
+    if (!this.channels.length) {
+      if (key === 'back' || key === 'guide' || key === 'ok') this.close();
+      return true;
+    }
+    switch (key) {
+      case 'up':
+        this.moveRow(-1);
+        break;
+      case 'down':
+        this.moveRow(1);
+        break;
+      case 'chup':
+        this.moveRow(-ROWS);
+        break;
+      case 'chdown':
+        this.moveRow(ROWS);
+        break;
+      case 'left':
+        this.moveTime(-1);
+        break;
+      case 'right':
+        this.moveTime(1);
+        break;
+      case 'ok':
+        this.close();
+        this.onTune(this.channels[this.row].id);
+        return true;
+      case 'back':
+      case 'guide':
+        this.close();
+        return true;
+      default:
+        return false;
+    }
+    this.render();
+    return true;
+  }
+
+  private moveRow(d: number) {
+    this.row = Math.max(0, Math.min(this.channels.length - 1, this.row + d));
+    if (this.row < this.top) this.top = this.row;
+    if (this.row >= this.top + ROWS) this.top = this.row - ROWS + 1;
+  }
+
+  private moveTime(d: number) {
+    const progs = this.channels[this.row].programmes;
+    const cur = this.selected();
+    const min = Math.max(this.from, Date.now());
+    if (d > 0) {
+      const next = progs.find((p) => p.start > this.at && (!cur || p.start >= cur.end));
+      this.at = next ? next.start : Math.min(this.at + HALF_HOUR, this.from + SPAN - 1);
+    } else {
+      const prev = [...progs].reverse().find((p) => p.end <= (cur ? cur.start : this.at) && p.end > min);
+      this.at = prev ? Math.max(prev.start, min) : Math.max(this.at - HALF_HOUR, min);
+    }
+    // Keep the cursor in view, moving the window in half-hour steps.
+    while (this.at >= this.viewStart + VIEW && this.viewStart + VIEW < this.from + SPAN) this.viewStart += HALF_HOUR;
+    while (this.at < this.viewStart && this.viewStart > this.from) this.viewStart -= HALF_HOUR;
+  }
+
+  private selected(): ScheduleItem | undefined {
+    return this.channels[this.row].programmes.find((p) => p.start <= this.at && p.end > this.at);
+  }
+
+  private render() {
+    const sel = this.selected();
+    const ch = this.channels[this.row];
+    const pct = (t: number) => ((t - this.viewStart) / VIEW) * 100;
+
+    const details = h(
+      'div',
+      { className: 'guide-details' },
+      h('div', { className: 'guide-title' }, sel ? label(sel) : 'No programme'),
+      h('div', { className: 'guide-sub' }, `${ch.number}  ${ch.name}` + (sel ? `   ${clock(sel.start)} – ${clock(sel.end)}` : '')),
+    );
+
+    const ruler = h('div', { className: 'guide-ruler' });
+    for (let t = this.viewStart; t < this.viewStart + VIEW; t += HALF_HOUR)
+      ruler.append(h('span', { style: `left:${pct(t)}%` }, clock(t)));
+
+    const rows = this.channels.slice(this.top, this.top + ROWS).map((c, i) => {
+      const focusedRow = this.top + i === this.row;
+      const lane = h('div', { className: 'guide-lane' });
+      for (const p of c.programmes) {
+        if (p.end <= this.viewStart || p.start >= this.viewStart + VIEW) continue;
+        const left = Math.max(0, pct(p.start));
+        const right = Math.min(100, pct(p.end));
+        const cell = h('div', { className: 'guide-cell' }, label(p));
+        cell.style.left = `${left}%`;
+        cell.style.width = `${right - left}%`;
+        if (focusedRow && p === sel) cell.classList.add('focus');
+        lane.append(cell);
+      }
+      const name = h('div', { className: 'guide-ch' }, h('span', { className: 'num' }, String(c.number)));
+      if (c.logoUrl) name.append(h('img', { src: c.logoUrl, alt: '' }));
+      else name.append(h('span', {}, c.name));
+      const row = h('div', { className: 'guide-row' + (focusedRow ? ' current' : '') }, name, lane);
+      return row;
+    });
+
+    const nowLine = h('div', { className: 'guide-now' });
+    const np = pct(Date.now());
+    nowLine.style.left = `${np}%`;
+    nowLine.hidden = np < 0 || np > 100;
+
+    this.el.replaceChildren(
+      details,
+      h('div', { className: 'guide-head' }, h('div', { className: 'guide-ch' }), ruler),
+      h('div', { className: 'guide-grid' }, h('div', { className: 'guide-nowwrap' }, nowLine), ...rows),
+    );
+  }
+}

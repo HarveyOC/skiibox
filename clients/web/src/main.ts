@@ -55,7 +55,7 @@ async function showChannels(s: Session) {
 }
 
 function watch(s: Session, jellyfinUrl: string, channel: ChannelSummary) {
-  const player = new ChannelPlayer({ api: (p) => api('GET', p), jellyfinUrl, token: s.token, userId: s.user.id });
+  const player = new ChannelPlayer({ api: (p) => api('GET', p), jellyfinUrl, token: s.token, userId: s.user.id, transcodeFallback: true });
   const info = h('div', { className: 'info' }, `${channel.number}  ${channel.name}`);
   const back = h('button', { className: 'back' }, '← Channels');
   root.replaceChildren(player.el, info, back);

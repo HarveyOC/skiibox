@@ -9,6 +9,8 @@ export interface PlayerOptions {
   jellyfinUrl: string;
   token: string;
   userId: string;
+  /** Ask Jellyfin for an HLS transcode when a file won't direct-play (web only; TV clients stay direct play). */
+  transcodeFallback?: boolean;
 }
 
 const DEVICE_ID = 'skiibox-web-' + Math.random().toString(36).slice(2);
@@ -70,6 +72,11 @@ export class ChannelPlayer {
     this.channel = channel;
     this.logo.src = channel.logoUrl ?? '';
     await this.refresh();
+  }
+
+  /** The channel currently tuned. */
+  get current() {
+    return this.channel;
   }
 
   stop() {
@@ -153,7 +160,7 @@ export class ChannelPlayer {
     const item = this.item;
     const gen = this.generation;
     if (!item || this.hls || this.video.hidden) return;
-    if (!item.jellyfinId || this.transcodeSession) return this.showCard(label(item), ["This can't play right now"]);
+    if (!this.opts.transcodeFallback || !item.jellyfinId || this.transcodeSession) return this.showCard(label(item), ["This can't play right now"]);
     try {
       const res = await fetch(
         `${this.opts.jellyfinUrl}/Items/${item.jellyfinId}/PlaybackInfo?UserId=${this.opts.userId}`,

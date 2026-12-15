@@ -1,0 +1,25 @@
+// LG remote keys (webOS key codes), plus keyboard equivalents for testing in a desktop browser.
+export type Key = 'up' | 'down' | 'left' | 'right' | 'ok' | 'back' | 'chup' | 'chdown' | 'guide' | 'digit';
+
+const CODES: Record<number, Key> = {
+  38: 'up',
+  40: 'down',
+  37: 'left',
+  39: 'right',
+  13: 'ok',
+  461: 'back', // webOS Back
+  27: 'back', // Escape
+  8: 'back', // Backspace
+  33: 'chup', // CH+ / Page Up
+  34: 'chdown', // CH− / Page Down
+  458: 'guide', // webOS GUIDE
+  71: 'guide', // G
+};
+
+export function keyOf(e: KeyboardEvent): { key: Key; digit?: number } | null {
+  const c = e.keyCode;
+  if (c >= 48 && c <= 57) return { key: 'digit', digit: c - 48 };
+  if (c >= 96 && c <= 105) return { key: 'digit', digit: c - 96 };
+  const key = CODES[c];
+  return key ? { key } : null;
+}

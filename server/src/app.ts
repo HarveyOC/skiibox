@@ -49,6 +49,9 @@ export async function buildApp(config: Config, opts: FastifyServerOptions & { no
 
   server.get('/api/health', async () => ({ ok: true }));
 
+  /** Where clients stream from. */
+  server.get('/api/client-config', async () => ({ jellyfinUrl: config.jellyfinUrl }));
+
   server.post('/api/auth/login', async (req, reply): Promise<LoginResponse | void> => {
     const { username, password } = (req.body ?? {}) as { username?: string; password?: string };
     if (!username) return reply.code(400).send({ error: 'username is required' });
@@ -241,12 +244,19 @@ export async function buildApp(config: Config, opts: FastifyServerOptions & { no
     });
   });
 
+  // ---- Web player ----
+
+  if (fs.existsSync(path.join(config.webDir, 'index.html'))) {
+    await server.register(fastifyStatic, { root: config.webDir, prefix: '/watch/', decorateReply: false });
+    server.get('/watch', async (_req, reply) => reply.redirect('/watch/'));
+  }
+
   // ---- Admin web UI ----
 
   if (fs.existsSync(path.join(config.adminDir, 'index.html'))) {
     await server.register(fastifyStatic, { root: config.adminDir, prefix: '/', wildcard: false });
     server.setNotFoundHandler((req, reply) => {
-      if (req.method === 'GET' && !req.url.startsWith('/api/') && !req.url.startsWith('/media/'))
+      if (req.method === 'GET' && !req.url.startsWith('/api/') && !req.url.startsWith('/media/') && !req.url.startsWith('/watch'))
         return reply.sendFile('index.html');
       return reply.code(404).send({ error: 'Not found' });
     });

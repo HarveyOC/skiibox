@@ -4,6 +4,8 @@ export interface Config {
   port: number;
   dataDir: string;
   adminDir: string;
+  /** Built web player, served at /watch/. */
+  webDir: string;
   jellyfinUrl: string;
   jellyfinApiKey: string;
   timeZone: string;
@@ -20,6 +22,7 @@ export function loadConfig(env = process.env): Config {
     port: Number(env.PORT ?? 8080),
     dataDir: path.resolve(env.DATA_DIR ?? './data'),
     adminDir: path.resolve(env.ADMIN_DIR ?? path.join(import.meta.dirname, '../../admin/dist')),
+    webDir: path.resolve(env.WEB_DIR ?? path.join(import.meta.dirname, '../../clients/web/dist')),
     jellyfinUrl,
     jellyfinApiKey,
     timeZone: env.TZ || Intl.DateTimeFormat().resolvedOptions().timeZone,

@@ -8,7 +8,7 @@ The server never transcodes or encodes video.
 server/   scheduler, API and Dockerfile
 admin/    admin web UI (served by the server)
 shared/   types shared by server, admin and clients
-clients/  TV and web clients (to come)
+clients/  TV and web clients (web/ is the browser player)
 ```
 
 ## Run it
@@ -24,6 +24,9 @@ clients/  TV and web clients (to come)
 3. Open `http://<docker-machine-ip>:8080` and sign in with a Jellyfin **admin** account.
 4. In **Settings**, pick the ads library. Tag ads in Jellyfin (for example `Kids`, `Adult`);
    each tag becomes an ad category.
+
+5. Watch channels in a browser at `http://<docker-machine-ip>:8080/watch` (any Jellyfin user).
+   It direct-plays from Jellyfin and asks Jellyfin to transcode only when the browser can't play a file.
 
 Settings, schedules, logos and idents are kept in `./data`.
 
@@ -60,4 +63,5 @@ npm test            # engine and API tests against a mock Jellyfin
 npm run typecheck
 JELLYFIN_URL=... JELLYFIN_API_KEY=... npm run dev -w server   # API on :8080
 npm run dev -w admin                                          # admin UI with hot reload
+npm run dev -w clients/web                                    # web player with hot reload
 ```

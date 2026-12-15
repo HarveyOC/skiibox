@@ -36,6 +36,7 @@ beforeAll(async () => {
       port: 0,
       dataDir,
       adminDir: path.join(dataDir, 'no-admin'),
+      webDir: path.join(dataDir, 'no-web'),
       jellyfinUrl: jf.url,
       jellyfinApiKey: API_KEY,
       timeZone: 'Europe/London',

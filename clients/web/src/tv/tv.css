@@ -212,3 +212,10 @@ body { font-family: var(--font); color: var(--text); }
 .reduce-motion *, .reduce-motion *::before, .reduce-motion *::after { animation: none !important; transition: none !important; }
 .theme-modern .guide-lane { overflow: hidden; }
 .theme-modern .guide-cell { display: block; line-height: 3.1rem; }
+
+/* Modern guide: the channel keeps playing in a box top right. */
+.theme-modern.guide-open .player { inset: auto; top: 3.5vh; right: 4vw; width: 26vw; height: calc(26vw * 9 / 16); z-index: 3; border-radius: 1rem; overflow: hidden; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.15), 0 16px 40px rgba(0, 0, 0, 0.5); }
+.theme-modern.guide-open .player .logo, .theme-modern.guide-open .player .next-strip, .theme-modern.guide-open .player .cue, .theme-modern.guide-open .player .pause-icon { display: none; }
+.theme-modern.guide-open .player .card h2 { font-size: 1.3rem; margin: 0 0 0.2rem; }
+.theme-modern.guide-open .player .card p { font-size: 0.9rem; margin: 0; }
+.theme-modern.guide-open .player .card img { max-height: 5vh; }

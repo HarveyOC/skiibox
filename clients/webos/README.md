@@ -20,7 +20,7 @@ Remote: Up/Down or CH+/CH− change channel, OK or GUIDE opens the guide, number
 3. Open Developer Mode, sign in with that account, and switch **Dev Mode Status** on. The TV restarts.
 4. Open Developer Mode again and switch **Key Server** on. Note the TV's **IP address** and the **passphrase** shown on screen.
 
-The Developer Mode session lasts 1,000 hours. Open the app and press **Extend** before it runs out, or the TV removes sideloaded apps.
+The Developer Mode session lasts 1,000 hours (LG raised it from 50). When it runs out, the TV removes sideloaded apps. Extend it from the Developer Mode app, or set up the automatic renewal in step 6.
 
 ## 3. Install the webOS CLI on Windows
 
@@ -55,6 +55,25 @@ ares-launch --device tv com.skiibox.tv
 ```
 
 skiibox then appears in the TV's app list. On first launch, type your server address (for example `192.168.1.20:8080`; `http://` and port 8080 are added if you leave them out), then sign in with your Jellyfin username and password.
+
+## 6. Renew Developer Mode automatically (optional)
+
+`tools\extend-devmode.ps1` runs LG's extend command (`ares-launch com.palmdts.devmode -p extend=true`) about once a week, whenever the TV is on. The Developer Mode app shows for a few seconds and then closes. It needs steps 3 and 4 done on this PC.
+
+In PowerShell (no admin needed), from the repo root:
+
+```powershell
+$script = (Resolve-Path clients\webos\tools\extend-devmode.ps1).Path
+$action = New-ScheduledTaskAction -Execute powershell.exe -Argument "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$script`""
+$trigger = New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Hours 1)
+Register-ScheduledTask -TaskName "skiibox Dev Mode renew" -Action $action -Trigger $trigger
+```
+
+To test it now: `Start-ScheduledTask "skiibox Dev Mode renew"`, then check `%LOCALAPPDATA%\skiibox\devmode-extend.log`. The PC has to be on now and then for this to work; with 1,000 hours there are about six weeks of slack.
+
+## Store release
+
+`appinfo.json` declares `"requiredACG": []`. The launcher and the TV interface call no webOS (Luna) system APIs, so they need no ACG permissions. Add groups there if that changes.
 
 ## Troubleshooting
 

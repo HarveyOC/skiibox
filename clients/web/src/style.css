@@ -31,8 +31,10 @@ header { display: flex; align-items: center; gap: 0.5rem; padding: 1rem 1.5rem; 
 @keyframes slide-in { from { transform: translateX(-120%); } to { transform: none; } }
 .cue { position: absolute; width: 3vw; height: 1.6vw; pointer-events: none; }
 .cue-image img { width: 100%; height: 100%; object-fit: contain; }
-.cue-ticker { background: repeating-linear-gradient(90deg, #000 0 0.4vw, #fff 0.4vw 0.8vw); background-size: 0.8vw 100%; animation: cue-scroll 0.5s linear infinite; }
-@keyframes cue-scroll { from { background-position: 0 0; } to { background-position: 0.8vw 0; } }
+.cue-ticker { overflow: hidden; background: #000; }
+/* A strip wider than the box slides right by one bar pair and repeats. Transform animates on the GPU, which TVs keep running smoothly. */
+.cue-ticker i { position: absolute; top: 0; bottom: 0; left: -0.8vw; right: 0; background: repeating-linear-gradient(90deg, #000 0 0.4vw, #fff 0.4vw 0.8vw); animation: cue-scroll 0.5s linear infinite; will-change: transform; }
+@keyframes cue-scroll { from { transform: translateX(0); } to { transform: translateX(0.8vw); } }
 .pause-icon { position: absolute; top: 6%; left: 5%; display: flex; gap: 0.9vw; padding: 1vw; background: rgba(0, 0, 0, 0.35); pointer-events: none; animation: blink 1.2s steps(1) infinite; }
 .pause-icon span { width: 1.4vw; height: 4.5vw; background: #fff; box-shadow: 0.2vw 0.2vw 0 #000; }
 @keyframes blink { 50% { opacity: 0.35; } }

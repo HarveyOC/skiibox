@@ -1,6 +1,6 @@
 // TV interface (webOS first): full-screen live channel, remote-key navigation, guide.
 // Served by skiibox at /watch/tv.html and loaded by the webOS launcher app.
-import type { ChannelSummary, NowPlaying, ScheduleItem, Theme, ThemeList, UserPrefs } from '@skiibox/shared';
+import type { ChannelSummary, NowPlaying, ProgrammeInfo, ScheduleItem, Theme, ThemeList, UserPrefs } from '@skiibox/shared';
 import { api, login, session, signOut, type Session } from '../api';
 import { ChannelPlayer, label } from '../player';
 import { applyTheme } from '../theme';
@@ -113,6 +113,7 @@ async function showLive(s: Session) {
   const banner = h('div', { className: 'banner', hidden: true });
   const digits = h('div', { className: 'digits', hidden: true });
   const toast = h('div', { className: 'toast', hidden: true });
+  const info = h('div', { className: 'info-panel', hidden: true });
   const categories = await get<string[]>('/api/categories').catch(() => [] as string[]);
   function toggleFavourite(id: string) {
     const on = !prefs.favourites.includes(id);
@@ -138,7 +139,7 @@ async function showLive(s: Session) {
   const dialog = h('div', { className: 'dialog', hidden: true });
   const settings = h('div', { className: 'settings', hidden: true });
   const pairing = h('div', { className: 'settings', hidden: true });
-  root.replaceChildren(player.el, banner, digits, toast, guide.el, dialog, settings, pairing);
+  root.replaceChildren(player.el, banner, info, digits, toast, guide.el, dialog, settings, pairing);
 
   let idx = Math.max(0, channels.findIndex((c) => c.id === localStorage.getItem(LAST_CHANNEL)));
   let tuneTimer = 0;
@@ -214,6 +215,8 @@ async function showLive(s: Session) {
         'div',
         { className: 'banner-keys' },
         h('span', {}, icon('navLeft'), icon('navRight'), 'Later'),
+        h('span', {}, h('i', { className: 'key red' }), 'Info'),
+        h('span', {}, h('i', { className: 'key green' }), 'Subtitles'),
         h('span', {}, h('i', { className: 'key blue' }), 'Favourite'),
         h('span', {}, h('b', { className: 'okkey' }, 'OK'), 'Guide'),
       ),
@@ -242,6 +245,8 @@ async function showLive(s: Session) {
       { className: 'banner-keys' },
       h('span', {}, h('i', { className: 'key diamond-h' }), 'Time'),
       h('span', {}, h('i', { className: 'key diamond-v' }), 'Channel'),
+      h('span', {}, h('i', { className: 'key red' }), 'Info'),
+      h('span', {}, h('i', { className: 'key green' }), 'Subtitles'),
       h('span', {}, h('i', { className: 'key blue' }), 'Favourite'),
     );
     banner.replaceChildren(h('div', { className: 'banner-top' }, head, h('span', { className: 'banner-clock' }, longClock(Date.now()))), body, keys);
@@ -270,6 +275,37 @@ async function showLive(s: Session) {
         renderBanner();
       })
       .catch(() => {});
+  }
+
+  // Info panel (red or INFO): season and episode, and the episode's description, or the show's if it has none.
+  let infoGen = 0;
+  function showInfo() {
+    const gen = ++infoGen;
+    const c = channels[idx];
+    const p = player.currentItem;
+    banner.hidden = true;
+    const head = h('div', { className: 'banner-ch' }, h('span', { className: 'num' }, String(c.number)), h('span', {}, c.name));
+    const body = h('div', { className: 'info-body' });
+    info.replaceChildren(head, body);
+    info.hidden = false;
+    if (p?.kind !== 'programme') {
+      body.append(h('div', { className: 'info-title' }, p?.kind === 'offline' || !p ? 'Off air' : 'Break'));
+      return;
+    }
+    const se = [p.season != null ? `Series ${p.season}` : '', p.episode != null ? `Episode ${p.episode}` : ''].filter(Boolean).join(', ');
+    body.append(h('div', { className: 'info-title' }, label(p)));
+    if (p.seriesName && p.title !== p.seriesName) body.append(h('div', { className: 'info-ep' }, p.title));
+    body.append(h('div', { className: 'info-meta' }, [se, `${shortClock(p.start)} – ${shortClock(p.end)}`].filter(Boolean).join('  ·  ')));
+    const text = h('p', { className: 'info-text' });
+    body.append(text);
+    if (!p.jellyfinId) return;
+    get<ProgrammeInfo>(`/api/info/${encodeURIComponent(p.jellyfinId)}`)
+      .then((r) => {
+        if (gen === infoGen) text.textContent = r.overview ?? 'No description';
+      })
+      .catch(() => {
+        if (gen === infoGen) text.textContent = 'No description';
+      });
   }
 
   function stepBanner(d: number) {
@@ -425,6 +461,8 @@ async function showLive(s: Session) {
       else if (key === 'back') return void (dialog.hidden = true);
       return renderDialog();
     }
+    if (!info.hidden && (key === 'back' || key === 'ok' || key === 'red' || key === 'info')) return void (info.hidden = true);
+    info.hidden = true;
     if (guide.isOpen) {
       if (key === 'digit') return digit(d!);
       guide.handle(key);
@@ -450,6 +488,11 @@ async function showLive(s: Session) {
         return player.resume();
       case 'playpause':
         return player.togglePause();
+      case 'red':
+      case 'info':
+        return showInfo();
+      case 'green':
+        return flash(player.cycleSubtitles());
       case 'blue':
         toggleFavourite(channels[idx].id);
         if (!banner.hidden) renderBanner();

@@ -16,6 +16,7 @@ interface Item {
   ParentIndexNumber?: number;
   IndexNumber?: number;
   Tags?: string[];
+  Overview?: string;
 }
 
 export function library(): Item[] {
@@ -23,9 +24,9 @@ export function library(): Item[] {
     { Id: 'tv', Name: 'TV Shows', Type: 'CollectionFolder', ParentId: 'root', IsFolder: true },
     { Id: 'films', Name: 'Movies', Type: 'CollectionFolder', ParentId: 'root', IsFolder: true },
     { Id: 'adslib', Name: 'Ads', Type: 'CollectionFolder', ParentId: 'root', IsFolder: true },
-    { Id: 'showA', Name: 'Show A', Type: 'Series', ParentId: 'tv', IsFolder: true },
+    { Id: 'showA', Name: 'Show A', Type: 'Series', ParentId: 'tv', IsFolder: true, Overview: 'All about Show A.' },
     { Id: 'showB', Name: 'Show B', Type: 'Series', ParentId: 'tv', IsFolder: true },
-    { Id: 'm1', Name: 'Movie One', Type: 'Movie', ParentId: 'films', RunTimeTicks: ticks(90 * MIN) },
+    { Id: 'm1', Name: 'Movie One', Type: 'Movie', ParentId: 'films', RunTimeTicks: ticks(90 * MIN), Overview: 'A film.' },
     { Id: 'm2', Name: 'Movie Two', Type: 'Movie', ParentId: 'films', RunTimeTicks: ticks(100 * MIN) },
     { Id: 'cols', Name: 'Collections', Type: 'CollectionFolder', ParentId: 'root', IsFolder: true },
     { Id: 'col1', Name: 'Classics', Type: 'BoxSet', ParentId: 'cols', IsFolder: true },
@@ -118,7 +119,7 @@ export async function startMockJellyfin() {
       out = out.filter((i) => types.includes(i.Type));
     }
     if (q.SearchTerm) out = out.filter((i) => i.Name.toLowerCase().includes(q.SearchTerm.toLowerCase()));
-    return { Items: out.map(({ ParentId, ...i }) => ({ ...i, Tags: q.Fields?.includes('Tags') ? i.Tags : undefined })) };
+    return { Items: out.map(({ ParentId, ...i }) => ({ ...i, Tags: q.Fields?.includes('Tags') ? i.Tags : undefined, Overview: q.Fields?.includes('Overview') ? i.Overview : undefined })) };
   });
 
   await app.listen({ port: 0, host: '127.0.0.1' });

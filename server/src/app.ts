@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastify';
 import multipart from '@fastify/multipart';
 import fastifyStatic from '@fastify/static';
-import type { AssetSlot, ChannelSummary, ThemeList, GuideChannel, LoginResponse, NowPlaying, ScheduleKind } from '@skiibox/shared';
+import type { AssetSlot, ChannelSummary, ThemeList, GuideChannel, LoginResponse, NowPlaying, ScheduleKind, ProgrammeInfo } from '@skiibox/shared';
 import { Auth } from './auth.js';
 import type { Config } from './config.js';
 import { Store, toPublicChannel, toSummary } from './db.js';
@@ -24,6 +24,7 @@ const ASSET_SLOTS: Record<AssetSlot, string[]> = {
   offlineMusic: AUDIO_EXT,
   bumperMusic: AUDIO_EXT,
   cueImage: IMAGE_EXT,
+  overlayLogo: IMAGE_EXT,
 };
 const MAX_UPLOAD = 500 * 1024 * 1024;
 
@@ -156,6 +157,27 @@ export async function buildApp(config: Config, opts: FastifyServerOptions & { no
       return remotes.register(b.tvId && b.secret ? { tvId: b.tvId, secret: b.secret } : undefined);
     });
 
+    // Info panel: the episode's description, or the show's when the episode has none.
+    const infoCache = new Map<string, ProgrammeInfo>();
+    api.get('/api/info/:id', async (req, reply): Promise<ProgrammeInfo | void> => {
+      const { id } = req.params as { id: string };
+      if (!/^[A-Za-z0-9-]{1,64}$/.test(id)) return reply.code(404).send();
+      const hit = infoCache.get(id);
+      if (hit) return hit;
+      const item = await jf.withOverview(id);
+      if (!item) return reply.code(404).send({ error: 'Not found' });
+      let overview = item.Overview?.trim() || null;
+      let from: ProgrammeInfo['from'] = overview ? 'item' : null;
+      if (!overview && item.SeriesId) {
+        overview = (await jf.withOverview(item.SeriesId).catch(() => undefined))?.Overview?.trim() || null;
+        if (overview) from = 'show';
+      }
+      const info: ProgrammeInfo = { overview, from };
+      if (infoCache.size > 2000) infoCache.clear();
+      infoCache.set(id, info);
+      return info;
+    });
+
     api.get('/api/me/prefs', async (req) => store.getPrefs(req.user.id));
     api.put('/api/me/prefs', async (req) => {
       const p = validate.prefs(req.body);
@@ -185,7 +207,13 @@ export async function buildApp(config: Config, opts: FastifyServerOptions & { no
       const q = req.query as { at?: string };
       const t = q.at && Number.isFinite(Number(q.at)) ? Number(q.at) : now();
       const item = store.itemAt(id, t);
-      const upcoming = store.itemsFrom(id, item ? item.end : t, 10);
+      // At least 10 items, and always far enough to include the next few programmes, however long the breaks.
+      const ahead = store.itemsFrom(id, item ? item.end : t, 300);
+      let progs = 0;
+      let last = -1;
+      for (let i = 0; i < ahead.length && progs < 3; i++) if (ahead[i].kind === 'programme') (progs++, (last = i));
+      const cut = Math.max(10, last + 1);
+      const upcoming = ahead.slice(0, cut);
       return { channelId: id, serverTime: now(), item, offsetMs: item ? t - item.start : 0, upcoming };
     });
 

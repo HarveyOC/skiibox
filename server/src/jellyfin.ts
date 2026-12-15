@@ -18,6 +18,7 @@ export interface JfItem {
   IsFolder?: boolean;
   ChildCount?: number;
   Tags?: string[];
+  Overview?: string;
 }
 
 export class JellyfinError extends Error {
@@ -142,6 +143,11 @@ export class Jellyfin {
   /** Playlist entries in playlist order. */
   playlistItems(playlistId: string): Promise<JfItem[]> {
     return this.items({ ParentId: playlistId, IncludeItemTypes: MEDIA_TYPES });
+  }
+
+  /** One item with its description. */
+  async withOverview(id: string): Promise<JfItem | undefined> {
+    return (await this.items({ Ids: id, Fields: 'Overview' }))[0];
   }
 
   async byIds(ids: string[]): Promise<JfItem[]> {

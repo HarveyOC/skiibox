@@ -359,6 +359,17 @@ export function ChannelEditor({ channelId }: { channelId: string | null }) {
                 {channel.logoUrl ? <img className="logo" src={channel.logoUrl} alt="logo" /> : <span className="muted">No logo</span>}
                 <input type="file" accept="image/*" disabled={busy} onChange={(e) => doUpload('logo', e.target.files?.[0])} />
               </div>
+              <p className="muted">Used in the guide and banner. The on-screen logo uses this too unless you upload an overlay logo.</p>
+              <div className="row" style={{ marginTop: '1rem' }}>
+                <span className="muted">Overlay logo</span>
+                {channel.assets.overlayLogo ? <img className="logo" src={channel.assets.overlayLogo} alt="" /> : <span className="muted">None (uses the logo)</span>}
+                <input type="file" accept="image/*" disabled={busy} onChange={(e) => doUpload('assets/overlayLogo', e.target.files?.[0])} />
+                {channel.assets.overlayLogo && (
+                  <button type="button" disabled={busy} onClick={() => void removeAsset('overlayLogo')}>
+                    Remove
+                  </button>
+                )}
+              </div>
               {cfg.kind === 'radio' && (
                 <div className="row" style={{ marginTop: '1rem' }}>
                   <span className="muted">Radio image</span>

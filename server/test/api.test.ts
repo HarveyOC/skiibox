@@ -92,6 +92,11 @@ describe('library browsing', () => {
     expect((await req('GET', '/api/art/m1/nope')).statusCode).toBe(404);
     expect((await req('GET', '/api/art/missing/poster')).statusCode).toBe(404);
   });
+  it("gives a programme's description, falling back to its show's", async () => {
+    expect((await req('GET', '/api/info/m1', viewerToken)).json()).toEqual({ overview: 'A film.', from: 'item' });
+    expect((await req('GET', '/api/info/showA-s1e2', viewerToken)).json()).toEqual({ overview: 'All about Show A.', from: 'show' });
+    expect((await req('GET', '/api/info/missing', viewerToken)).statusCode).toBe(404);
+  });
 });
 
 describe('channels and schedule', () => {

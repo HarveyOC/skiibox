@@ -1,5 +1,5 @@
 // LG remote keys (webOS key codes), plus keyboard equivalents for testing in a desktop browser.
-export type Key = 'up' | 'down' | 'left' | 'right' | 'ok' | 'back' | 'chup' | 'chdown' | 'guide' | 'digit' | 'play' | 'pause' | 'playpause' | 'red' | 'green' | 'yellow' | 'blue';
+export type Key = 'up' | 'down' | 'left' | 'right' | 'ok' | 'back' | 'chup' | 'chdown' | 'guide' | 'digit' | 'play' | 'pause' | 'playpause' | 'red' | 'green' | 'yellow' | 'blue' | 'info';
 
 const CODES: Record<number, Key> = {
   38: 'up',
@@ -19,6 +19,8 @@ const CODES: Record<number, Key> = {
   463: 'playpause', // Play/Pause on some remotes
   179: 'playpause', // Media Play/Pause (Fire TV, keyboards)
   80: 'playpause', // P
+  457: 'info', // webOS INFO
+  73: 'info', // I
   403: 'red',
   404: 'green',
   405: 'yellow',

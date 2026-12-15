@@ -166,7 +166,7 @@ export interface Channel extends ChannelConfig {
 }
 
 /** Per-channel uploads besides the logo and idents. */
-export type AssetSlot = 'radioImage' | 'offlineImage' | 'offlineMusic' | 'bumperMusic' | 'cueImage';
+export type AssetSlot = 'radioImage' | 'offlineImage' | 'offlineMusic' | 'bumperMusic' | 'cueImage' | 'overlayLogo';
 export type ChannelAssets = Partial<Record<AssetSlot, string>>;
 
 /** On-screen extras drawn by the client. */
@@ -249,6 +249,12 @@ export interface ScheduleItem {
   episode: number | null;
   /** Ads and idents: volume (0–1) that brings a loud one down to programme level. Null when not measured. */
   gain?: number | null;
+}
+
+/** Description for the TV info panel. from: 'item' = the episode or film itself, 'show' = its series. */
+export interface ProgrammeInfo {
+  overview: string | null;
+  from: 'item' | 'show' | null;
 }
 
 export interface NowPlaying {

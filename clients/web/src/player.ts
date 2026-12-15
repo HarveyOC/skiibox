@@ -89,6 +89,11 @@ export class ChannelPlayer {
   private visible = new Map<string, boolean>();
   /** Items whose main audio track the TV's browser can't decode (DTS, TrueHD…): played as a transcode. */
   private badAudio = new Set<string>();
+  /** Text subtitle tracks per item (picture-based ones like PGS can't be shown by the browser). */
+  private subs = new Map<string, { index: number; lang: string; name: string }[]>();
+  /** Subtitles on: the language to pick (or '' for the first track). Null when off. Kept across programmes. */
+  private subLang: string | null = null;
+  private subUrl: string | null = null;
 
   /** Applies a viewer's saved settings. */
   setPrefs(u: UserPrefs) {
@@ -107,12 +112,15 @@ export class ChannelPlayer {
         headers: { Authorization: this.authHeader() },
       });
       if (!res.ok) return true;
-      const items = ((await res.json()) as { Items: { MediaStreams?: { Type: string; Codec?: string; IsDefault?: boolean }[] }[] }).Items;
+      type Stream = { Type: string; Codec?: string; IsDefault?: boolean; Index: number; Language?: string; DisplayTitle?: string; IsTextSubtitleStream?: boolean };
+      const items = ((await res.json()) as { Items: { MediaStreams?: Stream[] }[] }).Items;
       const ok = items.length > 0;
       this.visible.set(id, ok);
       const audio = items[0]?.MediaStreams?.filter((s) => s.Type === 'Audio') ?? [];
       const main = audio.find((s) => s.IsDefault) ?? audio[0];
       if (main?.Codec && !BROWSER_AUDIO.has(main.Codec.toLowerCase())) this.badAudio.add(id);
+      const text = items[0]?.MediaStreams?.filter((s) => s.Type === 'Subtitle' && s.IsTextSubtitleStream) ?? [];
+      this.subs.set(id, text.map((s) => ({ index: s.Index, lang: s.Language ?? '', name: s.DisplayTitle ?? s.Language ?? `Track ${s.Index}` })));
       return ok;
     } catch {
       return true;
@@ -151,7 +159,7 @@ export class ChannelPlayer {
     this.lagMs = 0;
     this.pausedAt = null;
     this.pauseIcon.hidden = true;
-    this.logo.src = channel.logoUrl ?? '';
+    this.logo.src = channel.assets.overlayLogo ?? channel.logoUrl ?? '';
     const w = channel.screen.watermark;
     this.logo.className = `logo corner-${w.corner}`;
     this.logo.style.height = `${w.size}%`;
@@ -260,7 +268,7 @@ export class ChannelPlayer {
     const radio = ch.kind === 'radio' && item?.kind === 'programme';
     const w = ch.screen.watermark;
     const showLogo = item?.kind === 'programme' || (item?.kind === 'ident' && w.showDuringIdents);
-    this.logo.hidden = radio || !showLogo || !ch.logoUrl || !this.prefs.watermark;
+    this.logo.hidden = radio || !showLogo || !(ch.assets.overlayLogo ?? ch.logoUrl) || !this.prefs.watermark;
     if (!radio) this.radio.stop();
     if (item?.kind !== 'bumper' && item?.kind !== 'offline') this.stopMusic();
     switch (item?.kind) {
@@ -304,6 +312,70 @@ export class ChannelPlayer {
         this.showCard(ch.name, next ? [`We'll be back at ${clock(next.start)}`] : ['Nothing scheduled'], 'standby');
     }
     this.scheduleOverlays(np);
+    void this.showSubs();
+  }
+
+  /** What this viewer is watching right now (their own point in the schedule). */
+  get currentItem(): ScheduleItem | null {
+    return this.item;
+  }
+
+  /** Subtitles button: off, then each text track of the programme in turn, then off. Returns what to tell the viewer. */
+  cycleSubtitles(): string {
+    const item = this.item;
+    const tracks = item?.kind === 'programme' && item.jellyfinId ? (this.subs.get(item.jellyfinId) ?? []) : [];
+    if (!tracks.length) {
+      if (this.subLang === null) return 'No subtitles for this programme';
+      this.subLang = null;
+      void this.showSubs();
+      return 'Subtitles off';
+    }
+    const at = this.subLang === null ? -1 : this.pickSub(tracks);
+    const next = tracks[at + 1];
+    this.subLang = next ? next.lang : null;
+    this.subPick = next ? next.index : null;
+    void this.showSubs();
+    return next ? `Subtitles: ${next.name}` : 'Subtitles off';
+  }
+
+  private subPick: number | null = null;
+
+  /** The track to show: the one last chosen if this programme has it, else the same language, else the first. */
+  private pickSub(tracks: { index: number; lang: string }[]): number {
+    const exact = tracks.findIndex((t) => t.index === this.subPick && t.lang === this.subLang);
+    if (exact >= 0) return exact;
+    const lang = tracks.findIndex((t) => t.lang === this.subLang);
+    return lang >= 0 ? lang : 0;
+  }
+
+  /** Loads the chosen subtitles for the current programme as a WebVTT track (fetched, so no CORS setup is needed). */
+  private async showSubs() {
+    for (const t of Array.from(this.video.querySelectorAll('track'))) t.remove();
+    if (this.subUrl) URL.revokeObjectURL(this.subUrl);
+    this.subUrl = null;
+    const item = this.item;
+    if (this.subLang === null || item?.kind !== 'programme' || !item.jellyfinId) return;
+    const tracks = this.subs.get(item.jellyfinId) ?? [];
+    if (!tracks.length) return;
+    const t = tracks[this.pickSub(tracks)];
+    const gen = this.generation;
+    try {
+      const id = item.jellyfinId;
+      const res = await fetch(`${this.opts.jellyfinUrl}/Videos/${id}/${id}/Subtitles/${t.index}/0/Stream.vtt`, {
+        headers: { Authorization: this.authHeader() },
+      });
+      if (!res.ok || gen !== this.generation) return;
+      this.subUrl = URL.createObjectURL(new Blob([await res.text()], { type: 'text/vtt' }));
+      const track = document.createElement('track');
+      track.kind = 'subtitles';
+      track.srclang = t.lang;
+      track.src = this.subUrl;
+      track.default = true;
+      this.video.append(track);
+      track.track.mode = 'showing';
+    } catch {
+      // No subtitles this time; the picture carries on.
+    }
   }
 
   // ---- Overlays ----
@@ -341,6 +413,7 @@ export class ChannelPlayer {
       const img = s.cue.style === 'image' ? ch.assets.cueImage : undefined;
       this.cue.className = img ? 'cue cue-image' : 'cue cue-ticker';
       this.cue.replaceChildren();
+      if (!img) this.cue.append(document.createElement('i'));
       if (img) {
         const i = document.createElement('img');
         i.src = img;

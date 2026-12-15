@@ -64,13 +64,14 @@ function showRemote(remote: string) {
   const pad = el('div', { className: 'dpad' }, el('span'), btn('▲', 'up'), el('span'), btn('◀', 'left'), btn('OK', 'ok', 'ok'), btn('▶', 'right'), el('span'), btn('▼', 'down'), el('span'));
   const row = el('div', { className: 'row' }, btn('Back', 'back'), btn('Guide', 'guide'), btn('⏯', 'playpause'));
   const ch = el('div', { className: 'row' }, btn('CH −', 'chdown'), btn('CH +', 'chup'));
+  const colours = el('div', { className: 'row colours' }, btn('', 'red', 'red'), btn('', 'green', 'green'), btn('', 'yellow', 'yellow'), btn('★', 'blue', 'blue'));
   const nums = el('div', { className: 'nums' }, ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => btn(String(n), 'digit', '', n)), el('span'), btn('0', 'digit', '', 0), el('span'));
   const unpair = el('button', { className: 'link' }, 'Unpair');
   unpair.onclick = () => {
     localStorage.removeItem(STORE);
     showPair();
   };
-  root.replaceChildren(el('div', { className: 'remote' }, pad, row, ch, nums, status, unpair));
+  root.replaceChildren(el('div', { className: 'remote' }, pad, row, ch, colours, nums, status, unpair));
 }
 
 const saved = localStorage.getItem(STORE);

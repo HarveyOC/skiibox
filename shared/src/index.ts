@@ -114,6 +114,8 @@ export interface ChannelConfig {
   name: string;
   enabled: boolean;
   kind: 'tv' | 'radio';
+  /** One of the categories in Settings, or null. */
+  category: string | null;
   /** Radio: what the screen shows. */
   radioDisplay: 'visualiser' | 'image';
   /** Auto channel: content follows this Jellyfin collection. */
@@ -190,6 +192,9 @@ export interface Theme {
     muted: string;
     focus: string;
     focusText: string;
+    /** Classic layout: the light bars above and below the info banner and guide. */
+    bar: string;
+    barText: string;
   };
   /** CSS font-family. */
   font: string;
@@ -210,6 +215,7 @@ export interface ChannelSummary {
   logoUrl: string | null;
   kind: 'tv' | 'radio';
   radioDisplay: 'visualiser' | 'image';
+  category: string | null;
   assets: ChannelAssets;
   screen: ScreenSettings;
 }
@@ -252,6 +258,8 @@ export interface Settings {
   defaultThemeId: string;
   /** Themes made in the designer (the presets aren't stored). */
   themes: Theme[];
+  /** Channel categories for the guide, in order. */
+  categories: string[];
 }
 
 export interface AuthUser {
@@ -288,4 +296,6 @@ export interface UserPrefs {
   skipAds: boolean;
   /** Jump over "coming up next" bumpers. */
   skipBumpers: boolean;
+  /** Favourite channel ids. */
+  favourites: string[];
 }

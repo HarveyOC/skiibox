@@ -12,6 +12,8 @@ const COLOURS: [keyof Theme['colours'], string][] = [
   ['muted', 'Faded text'],
   ['focus', 'Highlight'],
   ['focusText', 'Highlight text'],
+  ['bar', 'Bars (classic)'],
+  ['barText', 'Bar text (classic)'],
 ];
 
 /** Fonts that TVs are likely to have. */

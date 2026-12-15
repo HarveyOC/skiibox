@@ -16,3 +16,8 @@ button:active { background: #2563eb; }
 .nums { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.5rem; }
 .status { color: #ff7b7b; min-height: 1.2em; text-align: center; }
 .link { background: none; color: #8ab4ff; min-height: auto; justify-self: center; }
+.colours button { min-height: 2.4rem; }
+.colours .red { background: #d0181b; }
+.colours .green { background: #1a9a2a; }
+.colours .yellow { background: #f7c600; }
+.colours .blue { background: #1b33c8; }

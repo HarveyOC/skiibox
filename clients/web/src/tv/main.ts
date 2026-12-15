@@ -7,7 +7,7 @@ import { applyTheme } from '../theme';
 import { Guide } from './guide';
 import { keyOf, type Key } from './keys';
 import { PhoneRemote } from './remote';
-import { clock, h } from './util';
+import { h, longClock, shortClock } from './util';
 import '../style.css';
 import './tv.css';
 
@@ -108,9 +108,25 @@ async function showLive(s: Session) {
   const banner = h('div', { className: 'banner', hidden: true });
   const digits = h('div', { className: 'digits', hidden: true });
   const toast = h('div', { className: 'toast', hidden: true });
-  const guide = new Guide(get, (id) => {
-    const i = channels.findIndex((c) => c.id === id);
-    if (i >= 0) tune(i);
+  const categories = await get<string[]>('/api/categories').catch(() => [] as string[]);
+  function toggleFavourite(id: string) {
+    const on = !prefs.favourites.includes(id);
+    prefs = { ...prefs, favourites: on ? [...prefs.favourites, id] : prefs.favourites.filter((x) => x !== id) };
+    const c = channels.find((x) => x.id === id);
+    flash(on ? `${c?.name ?? 'Channel'} added to favourites` : `${c?.name ?? 'Channel'} removed from favourites`);
+    void api('PUT', '/api/me/prefs', prefs).catch(() => flash("Couldn't save favourites"));
+  }
+  const guide = new Guide({
+    api: get,
+    onTune: (id) => {
+      const i = channels.findIndex((c) => c.id === id);
+      if (i >= 0) tune(i);
+    },
+    categories: () => categories,
+    favourites: () => prefs.favourites,
+    toggleFavourite: (id) => {
+      toggleFavourite(id);
+    },
   });
   guide.close();
   const dialog = h('div', { className: 'dialog', hidden: true });
@@ -142,28 +158,67 @@ async function showLive(s: Session) {
     tuneTimer = window.setTimeout(() => void player.tune(c), 350);
   }
 
-  function showBanner(c: ChannelSummary) {
-    const gen = ++bannerGen;
-    const head = h('div', { className: 'banner-ch' }, h('span', { className: 'num' }, String(c.number)), c.name);
+  // Info banner: Left/Right step through later programmes, as on a 2000s satellite box.
+  let bannerProgs: ScheduleItem[] = [];
+  let bannerNow: string | null = null;
+  let bannerPos = 0;
+  let bannerChannel: ChannelSummary | null = null;
+
+  function renderBanner() {
+    const c = bannerChannel!;
+    const head = h('div', { className: 'banner-ch' }, h('span', { className: 'num' }, String(c.number)), h('span', {}, c.name));
     if (c.logoUrl) head.prepend(h('img', { src: c.logoUrl, alt: '' }));
+    if (prefs.favourites.includes(c.id)) head.append(h('span', { className: 'fav' }));
     const body = h('div', { className: 'banner-body' });
-    banner.replaceChildren(head, body);
-    banner.hidden = false;
+    const line = (tag: string, title: string, dim = false) =>
+      body.append(h('div', { className: dim ? 'later' : '' }, h('span', { className: 'tag' }, tag), h('span', { className: 'title' }, title)));
+    const list = bannerNow !== null && bannerPos === 0 ? [null, ...bannerProgs] : bannerProgs.slice(bannerPos - (bannerNow !== null ? 1 : 0));
+    list.slice(0, 2).forEach((p, i) => {
+      if (!p) return line('NOW', bannerNow!);
+      const live = p.start <= Date.now() && bannerPos === 0;
+      line(live ? 'NOW' : shortClock(p.start), label(p), i > 0);
+    });
+    if (!list.length) line('', 'Nothing scheduled');
+    const keys = h(
+      'div',
+      { className: 'banner-keys' },
+      h('span', {}, h('i', { className: 'key diamond-h' }), 'Time'),
+      h('span', {}, h('i', { className: 'key diamond-v' }), 'Channel'),
+      h('span', {}, h('i', { className: 'key blue' }), 'Favourite'),
+    );
+    banner.replaceChildren(h('div', { className: 'banner-top' }, head, h('span', { className: 'banner-clock' }, longClock(Date.now()))), body, keys);
+  }
+
+  function bannerTimeout() {
     clearTimeout(bannerTimer);
     bannerTimer = window.setTimeout(() => (banner.hidden = true), 6000);
+  }
+
+  function showBanner(c: ChannelSummary) {
+    const gen = ++bannerGen;
+    bannerChannel = c;
+    bannerProgs = [];
+    bannerNow = null;
+    bannerPos = 0;
+    renderBanner();
+    banner.hidden = false;
+    bannerTimeout();
     get<NowPlaying>(`/api/channels/${c.id}/now`)
       .then((np) => {
         if (gen !== bannerGen) return;
-        const progs = [np.item, ...np.upcoming].filter((p): p is ScheduleItem => p?.kind === 'programme');
-        const nowProg = np.item?.kind === 'programme' ? np.item : null;
-        const nextProg = progs.find((p) => p !== nowProg);
-        const line = (tag: string, p: ScheduleItem) =>
-          h('div', {}, h('span', { className: 'tag' }, tag), `${clock(p.start)}  ${label(p)}`);
-        if (nowProg) body.append(line('Now', nowProg));
-        else body.append(h('div', {}, h('span', { className: 'tag' }, 'Now'), np.item && np.item.kind !== 'offline' ? 'Break' : 'Off air'));
-        if (nextProg) body.append(line('Next', nextProg));
+        bannerProgs = [np.item, ...np.upcoming].filter((p): p is ScheduleItem => p?.kind === 'programme');
+        // During a break or off air, the first line says so.
+        if (np.item?.kind !== 'programme') bannerNow = np.item && np.item.kind !== 'offline' ? 'Break' : 'Off air';
+        renderBanner();
       })
       .catch(() => {});
+  }
+
+  function stepBanner(d: number) {
+    const max = bannerProgs.length - 1 + (bannerNow !== null ? 1 : 0);
+    bannerPos = Math.max(0, Math.min(max - 1, bannerPos + d));
+    renderBanner();
+    bannerTimeout();
   }
 
   function flash(text: string) {
@@ -328,6 +383,14 @@ async function showLive(s: Session) {
         return player.resume();
       case 'playpause':
         return player.togglePause();
+      case 'blue':
+        toggleFavourite(channels[idx].id);
+        if (!banner.hidden) renderBanner();
+        return;
+      case 'left':
+      case 'right':
+        if (banner.hidden || bannerChannel?.id !== channels[idx].id) return showBanner(channels[idx]);
+        return stepBanner(key === 'left' ? -1 : 1);
       case 'back':
         choice = 0;
         renderDialog();

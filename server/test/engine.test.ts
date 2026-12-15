@@ -47,6 +47,7 @@ function cfg(over: Partial<ChannelConfig> = {}): ChannelConfig {
     maxMoviesPerDay: null,
     content: [],
     kind: 'tv',
+    category: null,
     radioDisplay: 'visualiser',
     autoCollectionId: null,
     hours: null,

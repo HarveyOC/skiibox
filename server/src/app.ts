@@ -13,7 +13,7 @@ import { collectionContent, loadAds } from './library.js';
 import { AUDIO_EXT, IMAGE_EXT, MediaStore, probeDurationMs, VIDEO_EXT } from './media.js';
 import { Scheduler } from './scheduler.js';
 import { REMOTE_KEYS, type RemoteKey, RemoteHub } from './remote.js';
-import { PRESET_THEMES } from './themes.js';
+import { PRESET_THEMES, withDefaults } from './themes.js';
 import * as validate from './validate.js';
 
 const HOUR = 60 * 60 * 1000;
@@ -134,9 +134,12 @@ export async function buildApp(config: Config, opts: FastifyServerOptions & { no
       return p;
     });
 
+    /** Guide categories, in order. */
+    api.get('/api/categories', async () => store.getSettings().categories);
+
     api.get('/api/themes', async (): Promise<ThemeList> => {
       const s = store.getSettings();
-      return { defaultThemeId: s.defaultThemeId, themes: [...PRESET_THEMES, ...s.themes] };
+      return { defaultThemeId: s.defaultThemeId, themes: [...PRESET_THEMES, ...s.themes.map(withDefaults)] };
     });
 
     api.get('/api/channels', async (): Promise<ChannelSummary[]> =>

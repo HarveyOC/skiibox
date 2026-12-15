@@ -1,4 +1,4 @@
-:root { --bg: #060a16; --panel: #18223d; --panel-alt: #121a30; --accent: #8ab4ff; --text: #eeeeee; --muted: #aaaabb; --focus: #2563eb; --focus-text: #fff; --font: system-ui, sans-serif; --radius: 0.4rem; --bg-image: none; }
+:root { --bg: #060a16; --panel: #18223d; --panel-alt: #121a30; --accent: #8ab4ff; --text: #eeeeee; --muted: #aaaabb; --focus: #2563eb; --focus-text: #fff; --font: system-ui, sans-serif; --bar: #121a30; --bar-text: #eee; --radius: 0.4rem; --bg-image: none; }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; background: #000; color: #eee; font: 16px system-ui, sans-serif; }
 button { font: inherit; cursor: pointer; }

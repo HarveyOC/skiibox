@@ -16,6 +16,8 @@ export const PRESET_THEMES: Theme[] = [
       muted: '#aaaabb',
       focus: '#2563eb',
       focusText: '#ffffff',
+      bar: '#121a30',
+      barText: '#eeeeee',
     },
     font: 'system-ui, sans-serif',
     radius: 0.4,
@@ -27,17 +29,19 @@ export const PRESET_THEMES: Theme[] = [
     base: 'classic',
     builtIn: true,
     colours: {
-      background: '#001a5e',
-      panel: '#1d48b8',
-      panelAlt: '#0f2f86',
-      accent: '#ffd200',
+      background: '#0b1a78',
+      panel: '#2442c2',
+      panelAlt: '#13259a',
+      accent: '#f7c600',
       text: '#ffffff',
-      muted: '#b9c8f2',
-      focus: '#ffd200',
-      focusText: '#001a5e',
+      muted: '#93a8ff',
+      focus: '#f7c600',
+      focusText: '#0b1a78',
+      bar: '#ffffff',
+      barText: '#13259a',
     },
-    font: 'Tahoma, Verdana, sans-serif',
-    radius: 0.25,
+    font: 'Arial, Helvetica, sans-serif',
+    radius: 0,
     backgroundImage: null,
   },
 ];
@@ -49,3 +53,9 @@ export const DEFAULT_SCREEN: ScreenSettings = {
   offline: { message: "We'll be back at {time}", background: 'random', textColour: '#ffffff' },
   themeId: null,
 };
+
+/** Fills colours added since a designer theme was saved, from its layout's preset. */
+export function withDefaults(t: Theme): Theme {
+  const base = PRESET_THEMES.find((p) => p.base === t.base) ?? PRESET_THEMES[0];
+  return { ...t, colours: { ...base.colours, ...t.colours } };
+}

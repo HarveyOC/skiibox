@@ -46,6 +46,7 @@ interface ScheduleRow {
 
 const CHANNEL_DEFAULTS: Partial<ChannelConfig> = {
   kind: 'tv',
+  category: null,
   radioDisplay: 'visualiser',
   autoCollectionId: null,
   hours: null,
@@ -62,9 +63,10 @@ export const DEFAULT_PREFS: UserPrefs = {
   pauseIcon: true,
   skipAds: false,
   skipBumpers: false,
+  favourites: [],
 };
 
-const DEFAULT_SETTINGS: Settings = { adsLibraryId: null, buildDays: 7, defaultThemeId: 'modern', themes: [] };
+const DEFAULT_SETTINGS: Settings = { adsLibraryId: null, buildDays: 7, defaultThemeId: 'modern', themes: [], categories: [] };
 
 export class Store {
   db: Database.Database;
@@ -302,5 +304,5 @@ export function toPublicChannel(c: StoredChannel): Channel {
 
 export function toSummary(c: StoredChannel): ChannelSummary {
   const p = toPublicChannel(c);
-  return { id: p.id, number: p.number, name: p.name, logoUrl: p.logoUrl, kind: p.kind, radioDisplay: p.radioDisplay, assets: p.assets, screen: p.screen };
+  return { id: p.id, number: p.number, name: p.name, logoUrl: p.logoUrl, kind: p.kind, radioDisplay: p.radioDisplay, category: p.category, assets: p.assets, screen: p.screen };
 }

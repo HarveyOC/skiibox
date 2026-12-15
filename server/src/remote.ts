@@ -2,7 +2,7 @@ import { randomBytes, randomInt } from 'node:crypto';
 import type { ServerResponse } from 'node:http';
 
 /** Keys a phone may send. Matches the TV's own key names. */
-export const REMOTE_KEYS = ['up', 'down', 'left', 'right', 'ok', 'back', 'chup', 'chdown', 'guide', 'playpause', 'digit'] as const;
+export const REMOTE_KEYS = ['up', 'down', 'left', 'right', 'ok', 'back', 'chup', 'chdown', 'guide', 'playpause', 'red', 'green', 'yellow', 'blue', 'digit'] as const;
 export type RemoteKey = (typeof REMOTE_KEYS)[number];
 
 const CODE_MS = 10 * 60 * 1000;

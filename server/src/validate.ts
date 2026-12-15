@@ -244,6 +244,7 @@ export function channelConfig(body: any): ChannelConfig {
     name,
     enabled: body.enabled !== false,
     kind: oneOf(body.kind, ['tv', 'radio'] as ChannelConfig['kind'][], 'tv', 'kind'),
+    category: body.category ? String(body.category).trim().slice(0, 40) || null : null,
     radioDisplay: oneOf(body.radioDisplay, ['visualiser', 'image'] as ChannelConfig['radioDisplay'][], 'visualiser', 'radioDisplay'),
     autoCollectionId: body.autoCollectionId ? String(body.autoCollectionId) : null,
     sortMode: oneOf(body.sortMode, SORT_MODES, 'random', 'sortMode'),
@@ -276,6 +277,7 @@ export function settings(body: any): Settings {
     buildDays: oneOf(body.buildDays, [7, 14, 30] as const as (7 | 14 | 30)[], 7, 'buildDays'),
     defaultThemeId: body.defaultThemeId ? String(body.defaultThemeId) : 'modern',
     themes: list(body.themes, 'themes').map(theme),
+    categories: [...new Set(list(body.categories, 'categories').map((c) => String(c).trim().slice(0, 40)).filter(Boolean))],
   };
 }
 
@@ -289,5 +291,6 @@ export function prefs(body: any): UserPrefs {
     pauseIcon: flag('pauseIcon', true),
     skipAds: flag('skipAds', false),
     skipBumpers: flag('skipBumpers', false),
+    favourites: list(body.favourites, 'favourites').map(String).slice(0, 500),
   };
 }

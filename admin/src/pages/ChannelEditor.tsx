@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { Channel, ChannelConfig, SortMode } from '@skiibox/shared';
+import type { Channel, ChannelConfig, Settings, SortMode } from '@skiibox/shared';
 import { api, upload } from '../api';
 import { ContentPicker } from '../components/ContentPicker';
 import { Marathons } from '../components/Marathons';
@@ -27,6 +27,7 @@ const blank = (): ChannelConfig => ({
   name: '',
   enabled: true,
   kind: 'tv',
+  category: null,
   radioDisplay: 'visualiser',
   autoCollectionId: null,
   hours: null,
@@ -49,12 +50,14 @@ export function ChannelEditor({ channelId }: { channelId: string | null }) {
   const [channel, setChannel] = useState<Channel | null>(null);
   const [categories, setCategories] = useState<{ name: string; count: number }[]>([]);
   const [collections, setCollections] = useState<{ id: string; name: string }[]>([]);
+  const [channelCategories, setChannelCategories] = useState<string[]>([]);
   const [status, setStatus] = useState('');
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     api<{ name: string; count: number }[]>('GET', '/api/ads/categories').then(setCategories).catch(() => {});
     api<{ id: string; name: string }[]>('GET', '/api/library/collections').then(setCollections).catch(() => {});
+    api<Settings>('GET', '/api/settings').then((s) => setChannelCategories(s.categories)).catch(() => {});
     if (channelId)
       api<Channel>('GET', `/api/admin/channels/${channelId}`)
         .then((c) => {
@@ -125,6 +128,17 @@ export function ChannelEditor({ channelId }: { channelId: string | null }) {
         <label>
           Name
           <input value={cfg.name} onChange={(e) => set({ name: e.target.value })} />
+        </label>
+        <label>
+          Category
+          <select value={cfg.category ?? ''} onChange={(e) => set({ category: e.target.value || null })}>
+            <option value="">None</option>
+            {[...new Set([...channelCategories, ...(cfg.category ? [cfg.category] : [])])].map((c) => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
+          </select>
         </label>
         <label>
           Type

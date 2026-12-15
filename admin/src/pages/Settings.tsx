@@ -46,6 +46,33 @@ export function SettingsPage() {
             <option value={30}>30 days</option>
           </select>
         </label>
+        <div>
+          <div className="muted" style={{ fontSize: '0.85rem', marginBottom: '0.3rem' }}>
+            Channel categories (in guide order)
+          </div>
+          {settings.categories.map((c, i) => (
+            <div key={i} className="row" style={{ gap: '0.4rem', marginBottom: '0.3rem' }}>
+              <input value={c} onChange={(e) => setSettings({ ...settings, categories: settings.categories.map((x, j) => (j === i ? e.target.value : x)) })} />
+              <button
+                className="link"
+                disabled={i === 0}
+                onClick={() => {
+                  const a = [...settings.categories];
+                  [a[i - 1], a[i]] = [a[i], a[i - 1]];
+                  setSettings({ ...settings, categories: a });
+                }}
+              >
+                ↑
+              </button>
+              <button className="link" onClick={() => setSettings({ ...settings, categories: settings.categories.filter((_, j) => j !== i) })}>
+                ✕
+              </button>
+            </div>
+          ))}
+          <button className="secondary" onClick={() => setSettings({ ...settings, categories: [...settings.categories, ''] })}>
+            Add category
+          </button>
+        </div>
         <div className="row">
           <button
             onClick={async () => {

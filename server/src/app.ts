@@ -12,6 +12,7 @@ import { Jellyfin, JellyfinError } from './jellyfin.js';
 import { collectionContent, loadAds } from './library.js';
 import { AUDIO_EXT, IMAGE_EXT, MediaStore, probeDurationMs, VIDEO_EXT } from './media.js';
 import { Scheduler } from './scheduler.js';
+import { REMOTE_KEYS, type RemoteKey, RemoteHub } from './remote.js';
 import { PRESET_THEMES } from './themes.js';
 import * as validate from './validate.js';
 
@@ -72,6 +73,42 @@ export async function buildApp(config: Config, opts: FastifyServerOptions & { no
     }
   });
 
+  // ---- Phone remote (the pairing code is the phone's credential) ----
+
+  const remotes = new RemoteHub(now);
+  const failedJoins = new Map<string, number[]>();
+
+  server.get('/api/remote/events', async (req, reply) => {
+    const q = req.query as { tv?: string; secret?: string };
+    reply.hijack();
+    if (!remotes.attach(q.tv ?? '', q.secret ?? '', reply.raw)) {
+      reply.raw.writeHead(404, { 'Content-Type': 'application/json' });
+      reply.raw.end(JSON.stringify({ error: 'Unknown TV' }));
+    }
+  });
+
+  server.post('/api/remote/join', async (req, reply) => {
+    // Slow down guessing: 10 wrong codes a minute per address.
+    const recent = (failedJoins.get(req.ip) ?? []).filter((t) => now() - t < 60_000);
+    if (recent.length >= 10) return reply.code(429).send({ error: 'Too many tries. Wait a minute.' });
+    const code = String((req.body as { code?: unknown })?.code ?? '').replace(/\D/g, '');
+    const remote = remotes.join(code);
+    if (!remote) {
+      failedJoins.set(req.ip, [...recent, now()]);
+      return reply.code(404).send({ error: "That code didn't match a TV" });
+    }
+    return { remote };
+  });
+
+  server.post('/api/remote/send', async (req, reply) => {
+    const b = (req.body ?? {}) as { remote?: string; key?: string; digit?: number };
+    if (!REMOTE_KEYS.includes(b.key as RemoteKey)) throw new validate.ValidationError('Unknown key');
+    const digit = b.key === 'digit' ? Number(b.digit) : undefined;
+    if (b.key === 'digit' && !(Number.isInteger(digit) && digit! >= 0 && digit! <= 9)) throw new validate.ValidationError('digit must be 0–9');
+    if (!remotes.send(String(b.remote ?? ''), b.key as RemoteKey, digit)) return reply.code(404).send({ error: 'Not paired. Scan the code on the TV again.' });
+    return reply.code(204).send();
+  });
+
   // Logos and idents are fetched by <img>/<video> tags, which can't send auth headers.
   await server.register(fastifyStatic, { root: media.logos, prefix: '/media/logos/', decorateReply: false });
   await server.register(fastifyStatic, { root: media.idents, prefix: '/media/idents/', decorateReply: false });
@@ -83,6 +120,12 @@ export async function buildApp(config: Config, opts: FastifyServerOptions & { no
     api.addHook('preHandler', auth.requireUser);
 
     api.get('/api/auth/me', async (req) => req.user);
+
+    /** A TV asks for a pairing code (and keeps its id across code refreshes). */
+    api.post('/api/remote/register', async (req) => {
+      const b = (req.body ?? {}) as { tvId?: string; secret?: string };
+      return remotes.register(b.tvId && b.secret ? { tvId: b.tvId, secret: b.secret } : undefined);
+    });
 
     api.get('/api/me/prefs', async (req) => store.getPrefs(req.user.id));
     api.put('/api/me/prefs', async (req) => {
@@ -317,6 +360,11 @@ export async function buildApp(config: Config, opts: FastifyServerOptions & { no
     server.get('/watch', async (_req, reply) => reply.redirect('/watch/'));
     // TV interface, loaded by the webOS launcher.
     server.get('/tv', async (_req, reply) => reply.redirect('/watch/tv.html'));
+    // Phone remote, opened from the QR code on the TV.
+    server.get('/remote', async (req, reply) => {
+      const code = String((req.query as { code?: string }).code ?? '').replace(/\D/g, '');
+      return reply.redirect(`/watch/remote.html${code ? `?code=${code}` : ''}`);
+    });
   }
 
   // ---- Admin web UI ----
@@ -324,7 +372,7 @@ export async function buildApp(config: Config, opts: FastifyServerOptions & { no
   if (fs.existsSync(path.join(config.adminDir, 'index.html'))) {
     await server.register(fastifyStatic, { root: config.adminDir, prefix: '/', wildcard: false });
     server.setNotFoundHandler((req, reply) => {
-      if (req.method === 'GET' && !req.url.startsWith('/api/') && !req.url.startsWith('/media/') && !req.url.startsWith('/watch') && req.url !== '/tv')
+      if (req.method === 'GET' && !req.url.startsWith('/api/') && !req.url.startsWith('/media/') && !req.url.startsWith('/watch') && req.url !== '/tv' && !req.url.startsWith('/remote'))
         return reply.sendFile('index.html');
       return reply.code(404).send({ error: 'Not found' });
     });

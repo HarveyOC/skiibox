@@ -78,3 +78,10 @@ body { font-family: var(--font); color: var(--text); }
 .settings-box p { color: var(--muted); font-size: 1.1rem; margin: 1.2rem 0 0; }
 .settings-row { display: flex; justify-content: space-between; padding: 0.7rem 1.2rem; margin-bottom: 0.3rem; border-radius: var(--radius); background: var(--panel); font-size: 1.4rem; }
 .settings-row.focus { background: var(--focus); color: var(--focus-text); }
+.remote-box { padding: 2rem 3rem; background: var(--panel-alt); border-radius: calc(var(--radius) * 2.5); text-align: center; font-size: 1.3rem; }
+.remote-box h2 { margin: 0 0 1rem; font-size: 2rem; }
+.remote-box p { margin: 0.3rem 0; }
+.remote-box .muted { color: var(--muted); margin-top: 1rem; }
+.remote-qr { width: 16rem; height: 16rem; margin: 0 auto 1rem; background: #fff; padding: 0.4rem; border-radius: 0.4rem; }
+.remote-qr svg { width: 100%; height: 100%; }
+.remote-code { font-size: 3rem; font-weight: 700; letter-spacing: 0.2em; color: var(--accent); margin-top: 0.5rem; }

@@ -6,6 +6,7 @@ import { ChannelPlayer, label } from '../player';
 import { applyTheme } from '../theme';
 import { Guide } from './guide';
 import { keyOf, type Key } from './keys';
+import { PhoneRemote } from './remote';
 import { clock, h } from './util';
 import '../style.css';
 import './tv.css';
@@ -114,7 +115,8 @@ async function showLive(s: Session) {
   guide.close();
   const dialog = h('div', { className: 'dialog', hidden: true });
   const settings = h('div', { className: 'settings', hidden: true });
-  root.replaceChildren(player.el, banner, digits, toast, guide.el, dialog, settings);
+  const pairing = h('div', { className: 'settings', hidden: true });
+  root.replaceChildren(player.el, banner, digits, toast, guide.el, dialog, settings, pairing);
 
   let idx = Math.max(0, channels.findIndex((c) => c.id === localStorage.getItem(LAST_CHANNEL)));
   let tuneTimer = 0;
@@ -201,6 +203,15 @@ async function showLive(s: Session) {
         openSettings();
       },
     ],
+    [
+      'Phone remote',
+      () => {
+        dialog.hidden = true;
+        pairing.hidden = false;
+        pairing.replaceChildren(h('div', { className: 'remote-box' }, 'Loading…'));
+        void phone.panel().then((p) => pairing.replaceChildren(p));
+      },
+    ],
     ['Exit', exitApp],
     [
       'Sign out',
@@ -271,7 +282,21 @@ async function showLive(s: Session) {
     renderSettings();
   }
 
+  // Phone remote key presses go through the same handler as the TV remote.
+  const phone = new PhoneRemote(
+    (key, d) => keyHandler?.(key, d),
+    () => {
+      pairing.hidden = true;
+      flash('Phone remote connected');
+    },
+  );
+  void phone.start();
+
   keyHandler = (key, d) => {
+    if (!pairing.hidden) {
+      if (key === 'back' || key === 'ok') pairing.hidden = true;
+      return;
+    }
     if (!settings.hidden) return settingsKey(key);
     if (!dialog.hidden) {
       if (key === 'left') choice = Math.max(0, choice - 1);

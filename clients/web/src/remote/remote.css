@@ -1,0 +1,18 @@
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { margin: 0; min-height: 100%; background: #0b1020; color: #eee; font: 18px system-ui, sans-serif; user-select: none; }
+button { font: inherit; color: inherit; cursor: pointer; border: 0; border-radius: 14px; background: #1c2742; padding: 0; min-height: 3.2rem; }
+button:active { background: #2563eb; }
+.pair { display: grid; gap: 0.9rem; max-width: 320px; margin: 15vh auto; padding: 0 1.2rem; text-align: center; }
+.pair h1 { margin: 0; }
+.pair p { margin: 0; color: #aab; }
+.pair input { font-size: 2rem; text-align: center; letter-spacing: 0.2em; padding: 0.6rem; border-radius: 10px; border: 1px solid #334; background: #111827; color: inherit; }
+.pair button { background: #2563eb; }
+.error { color: #ff7b7b; min-height: 1.2em; }
+.remote { display: grid; gap: 1rem; max-width: 360px; margin: 0 auto; padding: 1.2rem; }
+.dpad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.5rem; }
+.dpad button { min-height: 4.6rem; font-size: 1.4rem; }
+.dpad .ok { border-radius: 50%; background: #2563eb; }
+.row { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 0.5rem; }
+.nums { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.5rem; }
+.status { color: #ff7b7b; min-height: 1.2em; text-align: center; }
+.link { background: none; color: #8ab4ff; min-height: auto; justify-self: center; }

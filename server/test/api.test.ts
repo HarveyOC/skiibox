@@ -292,4 +292,18 @@ describe('channels and schedule', () => {
     expect((await req('GET', '/api/me/prefs', viewerToken)).json()).toMatchObject({ skipAds: true, watermark: false, themeId: 'classic' });
     expect((await req('GET', '/api/me/prefs', adminToken)).json().skipAds).toBe(false);
   });
+
+  it('pairs a phone remote by code', async () => {
+    expect((await req('POST', '/api/remote/register', undefined, {})).statusCode).toBe(401);
+    const tv = (await req('POST', '/api/remote/register', viewerToken, {})).json();
+    expect(tv.code).toMatch(/^\d{6}$/);
+    const bad = await req('POST', '/api/remote/join', undefined, { code: tv.code === '123456' ? '654321' : '123456' });
+    expect(bad.statusCode).toBe(404);
+    const ok = await req('POST', '/api/remote/join', undefined, { code: tv.code });
+    const { remote } = ok.json();
+    expect(remote).toBeTruthy();
+    expect((await req('POST', '/api/remote/send', undefined, { remote, key: 'guide' })).statusCode).toBe(204);
+    expect((await req('POST', '/api/remote/send', undefined, { remote, key: 'rm -rf' })).statusCode).toBe(400);
+    expect((await req('POST', '/api/remote/send', undefined, { remote: 'x', key: 'ok' })).statusCode).toBe(404);
+  });
 });

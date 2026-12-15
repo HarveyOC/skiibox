@@ -28,8 +28,12 @@ const DEVICE_ID = 'skiibox-web-' + Math.random().toString(36).slice(2);
 const BREAK_KINDS = new Set<ScheduleKind>(['ad', 'ident', 'bumper', 'standby']);
 
 /** Profile used only when the browser can't direct-play a file: Jellyfin sends H.264/AAC over HLS. */
-/** Audio codecs TV browsers decode themselves. Anything else plays silently, so it's transcoded instead. */
-const BROWSER_AUDIO = new Set(['aac', 'mp3', 'mp2', 'ac3', 'eac3', 'opus', 'vorbis', 'flac']);
+/** Audio codecs browsers decode themselves. Anything else plays silently, so it's transcoded instead. */
+const BROWSER_AUDIO = new Set(['aac', 'mp3', 'mp2', 'opus', 'vorbis', 'flac']);
+// Dolby audio works on TVs and in some desktop browsers (Edge, Safari) but not others (Chrome, Firefox).
+const probe = document.createElement('video');
+if (probe.canPlayType('audio/mp4; codecs="ac-3"')) BROWSER_AUDIO.add('ac3');
+if (probe.canPlayType('audio/mp4; codecs="ec-3"')) BROWSER_AUDIO.add('eac3');
 
 const TRANSCODE_PROFILE = {
   MaxStreamingBitrate: 40_000_000,

@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 import type { AssetSlot, Channel, ChannelSummary, UserPrefs, ChannelConfig, Ident, ScheduleItem, ScheduleKind, Settings } from '@skiibox/shared';
 import type { BuildState } from './engine/types.js';
 import { DEFAULT_SCREEN } from './themes.js';
+import { gainFor } from './loudness.js';
 
 export interface StoredChannel extends ChannelConfig {
   id: string;
@@ -105,6 +106,7 @@ export class Store {
       );
       CREATE INDEX IF NOT EXISTS schedule_channel_start ON schedule(channel_id, start);
       CREATE TABLE IF NOT EXISTS user_prefs (user_id TEXT PRIMARY KEY, prefs TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS loudness (key TEXT PRIMARY KEY, lufs REAL);
     `);
     const cols = (this.db.prepare('PRAGMA table_info(channels)').all() as { name: string }[]).map((c) => c.name);
     if (!cols.includes('assets')) this.db.exec("ALTER TABLE channels ADD COLUMN assets TEXT NOT NULL DEFAULT '{}'");
@@ -260,9 +262,19 @@ export class Store {
     this.db.prepare('DELETE FROM schedule WHERE end < ?').run(t);
   }
 
+  // ---- Loudness of ads and idents ----
+
+  loudnessKeys(): Set<string> {
+    return new Set((this.db.prepare('SELECT key FROM loudness').all() as { key: string }[]).map((r) => r.key));
+  }
+
+  setLoudness(key: string, lufs: number | null) {
+    this.db.prepare('INSERT INTO loudness (key, lufs) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET lufs = excluded.lufs').run(key, lufs);
+  }
+
   itemAt(channelId: string, t: number): ScheduleItem | null {
     const r = this.db
-      .prepare('SELECT * FROM schedule WHERE channel_id = ? AND start <= ? AND end > ? ORDER BY start DESC LIMIT 1')
+      .prepare(`SELECT schedule.*, loudness.lufs FROM schedule LEFT JOIN loudness ON loudness.key = COALESCE(schedule.jellyfin_id, 'file:' || schedule.media_file) WHERE channel_id = ? AND start <= ? AND end > ? ORDER BY start DESC LIMIT 1`)
       .get(channelId, t, t) as ScheduleRow | undefined;
     return r ? toItem(r) : null;
   }
@@ -270,20 +282,20 @@ export class Store {
   itemsBetween(channelId: string, from: number, to: number, kinds?: ScheduleKind[], limit = 5000): ScheduleItem[] {
     const kindSql = kinds?.length ? ` AND kind IN (${kinds.map(() => '?').join(',')})` : '';
     const rows = this.db
-      .prepare(`SELECT * FROM schedule WHERE channel_id = ? AND end > ? AND start < ?${kindSql} ORDER BY start LIMIT ?`)
+      .prepare(`SELECT schedule.*, loudness.lufs FROM schedule LEFT JOIN loudness ON loudness.key = COALESCE(schedule.jellyfin_id, 'file:' || schedule.media_file) WHERE channel_id = ? AND end > ? AND start < ?${kindSql} ORDER BY start LIMIT ?`)
       .all(channelId, from, to, ...(kinds ?? []), limit) as ScheduleRow[];
     return rows.map(toItem);
   }
 
   itemsFrom(channelId: string, from: number, limit: number): ScheduleItem[] {
     const rows = this.db
-      .prepare('SELECT * FROM schedule WHERE channel_id = ? AND start >= ? ORDER BY start LIMIT ?')
+      .prepare(`SELECT schedule.*, loudness.lufs FROM schedule LEFT JOIN loudness ON loudness.key = COALESCE(schedule.jellyfin_id, 'file:' || schedule.media_file) WHERE channel_id = ? AND start >= ? ORDER BY start LIMIT ?`)
       .all(channelId, from, limit) as ScheduleRow[];
     return rows.map(toItem);
   }
 }
 
-function toItem(r: ScheduleRow): ScheduleItem {
+function toItem(r: ScheduleRow & { lufs?: number | null }): ScheduleItem {
   return {
     id: r.id,
     channelId: r.channel_id,
@@ -296,6 +308,7 @@ function toItem(r: ScheduleRow): ScheduleItem {
     seriesName: r.series_name,
     season: r.season,
     episode: r.episode,
+    ...(r.kind === 'ad' || r.kind === 'ident' ? { gain: gainFor(r.lufs) } : {}),
   };
 }
 

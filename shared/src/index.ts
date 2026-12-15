@@ -247,6 +247,8 @@ export interface ScheduleItem {
   seriesName: string | null;
   season: number | null;
   episode: number | null;
+  /** Ads and idents: volume (0–1) that brings a loud one down to programme level. Null when not measured. */
+  gain?: number | null;
 }
 
 export interface NowPlaying {

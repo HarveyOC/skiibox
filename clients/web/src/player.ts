@@ -241,6 +241,8 @@ export class ChannelPlayer {
     const until = item ? item.end : (next?.start ?? this.now() + 60_000);
     this.timer = window.setTimeout(() => this.refresh(), Math.max(0, until - this.now()));
     const offsetMs = item ? this.now() - item.start : 0;
+    // Loud ads and idents are turned down to programme level (measured on the server).
+    this.video.volume = Math.max(0, Math.min(1, item?.gain ?? 1));
 
     const radio = ch.kind === 'radio' && item?.kind === 'programme';
     const w = ch.screen.watermark;

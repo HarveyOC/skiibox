@@ -11,6 +11,7 @@ import { Store, toPublicChannel, toSummary } from './db.js';
 import { Jellyfin, JellyfinError } from './jellyfin.js';
 import { collectionContent, loadAds } from './library.js';
 import { AUDIO_EXT, IMAGE_EXT, MediaStore, probeDurationMs, VIDEO_EXT } from './media.js';
+import { LoudnessQueue, type Measure } from './loudness.js';
 import { Scheduler } from './scheduler.js';
 import { REMOTE_KEYS, type RemoteKey, RemoteHub } from './remote.js';
 import { PRESET_THEMES, withDefaults } from './themes.js';
@@ -30,16 +31,24 @@ export interface App {
   server: FastifyInstance;
   store: Store;
   scheduler: Scheduler;
+  loudness: LoudnessQueue;
 }
 
-export async function buildApp(config: Config, opts: FastifyServerOptions & { now?: () => number } = {}): Promise<App> {
-  const { now = Date.now, ...fastifyOpts } = opts;
+export async function buildApp(config: Config, opts: FastifyServerOptions & { now?: () => number; measure?: Measure } = {}): Promise<App> {
+  const { now = Date.now, measure, ...fastifyOpts } = opts;
   const server = Fastify({ logger: true, ...fastifyOpts });
   const store = new Store(config.dataDir);
   const media = new MediaStore(config.dataDir);
   const jf = new Jellyfin(config.jellyfinUrl, config.jellyfinApiKey);
   const auth = new Auth(jf);
   const scheduler = new Scheduler(store, jf, server.log, config.timeZone, now);
+  // Ads and idents get measured once, so loud ones can be turned down on the TV.
+  const loudness = new LoudnessQueue(store, measure, (m) => server.log.warn(m));
+  scheduler.onMedia = (ads, idents) =>
+    loudness.add([
+      ...ads.map((a) => ({ key: a.id, input: `${config.jellyfinUrl}/Videos/${a.id}/stream?static=true&api_key=${config.jellyfinApiKey}` })),
+      ...idents.map((i) => ({ key: `file:${i.file}`, input: path.join(media.idents, i.file) })),
+    ]);
 
   await server.register(multipart, { limits: { fileSize: MAX_UPLOAD, files: 1 } });
 
@@ -408,5 +417,5 @@ export async function buildApp(config: Config, opts: FastifyServerOptions & { no
     store.db.close();
   });
 
-  return { server, store, scheduler };
+  return { server, store, scheduler, loudness };
 }

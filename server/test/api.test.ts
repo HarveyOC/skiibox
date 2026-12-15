@@ -42,7 +42,8 @@ beforeAll(async () => {
       timeZone: 'Europe/London',
       topUpIntervalMs: 0,
     },
-    { logger: false, now: () => clock },
+    // ad1 is loud (-14 LUFS), the rest sit at programme level.
+    { logger: false, now: () => clock, measure: async (input) => (input.includes('/Videos/ad1/') ? -14 : -24) },
   );
   adminToken = (await req('POST', '/api/auth/login', undefined, { username: 'admin', password: 'pw' })).json().token;
   viewerToken = (await req('POST', '/api/auth/login', undefined, { username: 'viewer', password: 'pw' })).json().token;
@@ -135,6 +136,14 @@ describe('channels and schedule', () => {
     const adIds = new Set(sched.filter((s) => s.kind === 'ad').map((s) => s.jellyfinId));
     expect(adIds.has('ad3')).toBe(false);
     expect(adIds.size).toBeGreaterThan(0);
+    // Ads are measured in the background; a loud one comes back turned down by 10 dB.
+    await app.loudness.idle();
+    const again: ScheduleItem[] = (await req('GET', `/api/channels/${channel.id}/schedule?from=${clock}&to=${clock + 24 * 60 * MIN}`, viewerToken)).json();
+    const ad1 = again.find((s) => s.jellyfinId === 'ad1');
+    const other = again.find((s) => s.kind === 'ad' && s.jellyfinId !== 'ad1');
+    if (ad1) expect(ad1.gain).toBeCloseTo(0.316, 2);
+    expect(other?.gain).toBe(1);
+    expect(again.find((s) => s.kind === 'programme')?.gain).toBeUndefined();
     // Programmes after the first start on :00 or :30.
     for (const p of sched.filter((s) => s.kind === 'programme').slice(1)) expect(p.start % (30 * MIN)).toBe(0);
   });

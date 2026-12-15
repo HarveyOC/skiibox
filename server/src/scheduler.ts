@@ -4,7 +4,8 @@ import { buildSchedule } from './engine/build.js';
 import { REPEAT_WINDOW_MS } from './engine/picker.js';
 import { poolKey } from './engine/plan.js';
 import { tzFor, type Tz } from './engine/time.js';
-import { type Group, type Rng, toBuildState } from './engine/types.js';
+import { type EngineItem, type Group, type Rng, toBuildState } from './engine/types.js';
+import type { Ident } from '@skiibox/shared';
 import type { Jellyfin } from './jellyfin.js';
 import { adsFor, loadAds, resolveGroups, resolveSelections } from './library.js';
 
@@ -15,6 +16,9 @@ export class Scheduler {
   private queue = new Map<string, Promise<void>>();
   private timer: NodeJS.Timeout | null = null;
   private tz: Tz;
+
+  /** Told which ads and idents a build used, so their loudness can be measured. */
+  onMedia: (ads: EngineItem[], idents: Ident[]) => void = () => {};
 
   constructor(
     private store: Store,
@@ -94,11 +98,13 @@ export class Scheduler {
     const from = tail && tail.end > now ? tail.end : now;
     if (from >= until) return;
 
+    const channelAds = adsFor(ads, ch.breaks.adCategories);
+    if (ch.breaks.enabled) this.onMedia(channelAds, ch.idents);
     const rows = buildSchedule({
       cfg: ch,
       groups,
       pools,
-      ads: adsFor(ads, ch.breaks.adCategories),
+      ads: channelAds,
       idents: ch.idents,
       state: toBuildState(tail?.state),
       recent: this.store.recentProgrammes(channelId, from - REPEAT_WINDOW_MS, from),

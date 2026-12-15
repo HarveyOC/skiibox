@@ -2,6 +2,7 @@ import { Fragment, useEffect, useState } from 'react';
 import type { ContentSelection, LibraryItem } from '@skiibox/shared';
 import { api } from '../api';
 import { hhmm, toMin } from '../time';
+import { NumberInput } from './NumberInput';
 
 const LABEL: Record<string, string> = {
   BoxSet: 'Collection',
@@ -103,13 +104,12 @@ export function ContentPicker({ value, onChange, options = false }: Props) {
                       <div className="muted" style={{ fontSize: '0.75rem' }}>
                         Weight
                       </div>
-                      <input
-                        type="number"
+                      <NumberInput
                         min={1}
                         max={100}
                         title="How often this is picked compared with the others (1–100). Round robin ignores it."
                         value={v.weight}
-                        onChange={(e) => patch(v.itemId, { weight: Math.min(100, Math.max(1, Number(e.target.value) || 1)) })}
+                        onChange={(w) => patch(v.itemId, { weight: w })}
                         style={{ width: '5rem' }}
                       />
                     </td>

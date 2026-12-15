@@ -7,6 +7,7 @@ import { TimeSlots } from '../components/TimeSlots';
 import { DEFAULT_SCREEN, ScreenSettings } from '../components/ScreenSettings';
 import { WeekGrid } from '../components/WeekGrid';
 import { hhmm, toMin } from '../time';
+import { NumberInput } from '../components/NumberInput';
 
 const SORT_MODES: { id: SortMode; label: string }[] = [
   { id: 'random', label: 'Random' },
@@ -125,7 +126,7 @@ export function ChannelEditor({ channelId }: { channelId: string | null }) {
       <div className="panel grid">
         <label>
           Number
-          <input type="number" min={1} value={cfg.number} onChange={(e) => set({ number: Number(e.target.value) })} />
+          <NumberInput min={1} max={9999} value={cfg.number} onChange={(v) => set({ number: v })} />
         </label>
         <label>
           Name
@@ -201,7 +202,7 @@ export function ChannelEditor({ channelId }: { channelId: string | null }) {
         {(cfg.sortMode === 'blockShuffle' || cfg.sortMode === 'blockCyclic') && (
           <label>
             Episodes in a row
-            <input type="number" min={2} value={cfg.blockSize} onChange={(e) => set({ blockSize: Math.max(2, Number(e.target.value)) })} />
+            <NumberInput min={2} max={1000} value={cfg.blockSize} onChange={(v) => set({ blockSize: v })} />
           </label>
         )}
         {IN_ORDER.has(cfg.sortMode) && (
@@ -223,12 +224,7 @@ export function ChannelEditor({ channelId }: { channelId: string | null }) {
         </label>
         <label>
           Max movies per day (blank = no limit)
-          <input
-            type="number"
-            min={0}
-            value={cfg.maxMoviesPerDay ?? ''}
-            onChange={(e) => set({ maxMoviesPerDay: e.target.value === '' ? null : Number(e.target.value) })}
-          />
+          <NumberInput optional min={0} max={100} value={cfg.maxMoviesPerDay} onChange={(v) => set({ maxMoviesPerDay: v })} />
         </label>
         <label className="inline">
           <input type="checkbox" checked={cfg.includeSpecials} onChange={(e) => set({ includeSpecials: e.target.checked })} /> Include specials (season 0)
@@ -279,7 +275,7 @@ export function ChannelEditor({ channelId }: { channelId: string | null }) {
             {cfg.breaks.alignment === 0 && (
               <label>
                 Ads per break
-                <input type="number" min={1} max={10} value={cfg.breaks.adsPerBreak} onChange={(e) => setBreaks({ adsPerBreak: Number(e.target.value) })} />
+                <NumberInput min={1} max={10} value={cfg.breaks.adsPerBreak} onChange={(v) => setBreaks({ adsPerBreak: v })} />
               </label>
             )}
             <label>
@@ -293,30 +289,16 @@ export function ChannelEditor({ channelId }: { channelId: string | null }) {
             </label>
             <label>
               Longest "coming up next" bumper (seconds, 0 = off)
-              <input
-                type="number"
-                min={0}
-                max={100}
-                value={cfg.breaks.bumperSeconds}
-                onChange={(e) => {
-                  const v = Number(e.target.value);
-                  const max = v <= 0 ? 0 : Math.min(100, Math.max(10, v));
-                  setBreaks({ bumperSeconds: max, bumperMinSeconds: Math.min(cfg.breaks.bumperMinSeconds ?? 0, max) });
-                }}
-              />
+              <NumberInput zeroOff min={10} max={100} value={cfg.breaks.bumperSeconds} onChange={(v) => setBreaks({ bumperSeconds: v })} />
             </label>
             <label>
               {cfg.breaks.alignment ? 'Shortest bumper (seconds)' : 'Shortest bumper (seconds, used with timed starts)'}
-              <input
-                type="number"
+              <NumberInput
                 min={0}
                 max={100}
                 value={cfg.breaks.bumperMinSeconds ?? 0}
-                onChange={(e) => {
-                  const min = Math.min(100, Math.max(0, Number(e.target.value) || 0));
-                  // Raise the longest to match, so the pair always makes sense.
-                  setBreaks({ bumperMinSeconds: min, bumperSeconds: Math.max(cfg.breaks.bumperSeconds, min && Math.max(10, min)) });
-                }}
+                onChange={(v) => setBreaks({ bumperMinSeconds: v })}
+                warning={(cfg.breaks.bumperMinSeconds ?? 0) > cfg.breaks.bumperSeconds ? 'Longer than the longest bumper' : null}
               />
             </label>
             <label>
@@ -331,13 +313,13 @@ export function ChannelEditor({ channelId }: { channelId: string | null }) {
             {(gap.mode === 'minutes' || gap.mode === 'both') && (
               <label>
                 At least this many minutes of programmes
-                <input type="number" min={1} max={600} value={gap.minutes} onChange={(e) => setBreaks({ minGap: { ...gap, minutes: Math.max(1, Number(e.target.value) || 1) } })} />
+                <NumberInput min={1} max={600} value={gap.minutes} onChange={(v) => setBreaks({ minGap: { ...gap, minutes: v } })} />
               </label>
             )}
             {(gap.mode === 'programmes' || gap.mode === 'both') && (
               <label>
                 At least this many programmes
-                <input type="number" min={1} max={50} value={gap.programmes} onChange={(e) => setBreaks({ minGap: { ...gap, programmes: Math.max(1, Number(e.target.value) || 1) } })} />
+                <NumberInput min={1} max={50} value={gap.programmes} onChange={(v) => setBreaks({ minGap: { ...gap, programmes: v } })} />
               </label>
             )}
             {gap.mode !== 'off' && <div className="muted">Until then, the next programme starts straight away, with no idents or bumper.</div>}

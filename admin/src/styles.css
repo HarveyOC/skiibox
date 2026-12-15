@@ -57,3 +57,5 @@ details > summary { cursor: pointer; }
 .week-block.selected { outline: 2px solid white; }
 .week-handle { position: absolute; left: 0; right: 0; bottom: 0; height: 6px; cursor: ns-resize; }
 input[type='color'] { padding: 2px; width: 3.2rem; height: 2rem; }
+input.invalid { border-color: #e0a040; }
+.field-warning { display: block; margin-top: 0.25rem; font-size: 0.8rem; color: #f0b860; }

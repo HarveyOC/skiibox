@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { Channel, ScreenSettings as Screen, ThemeList } from '@skiibox/shared';
 import { api } from '../api';
+import { NumberInput } from './NumberInput';
 
 export const DEFAULT_SCREEN: Screen = {
   watermark: { corner: 'tr', size: 7, opacity: 70, showDuringIdents: false },
@@ -88,11 +89,11 @@ export function ScreenSettings({ value, onChange, channel, upload, remove, busy 
           <>
             <label>
               Appears (seconds before the end)
-              <input type="number" min={10} max={1800} value={o.secondsBeforeEnd} onChange={(e) => set('overlayBumper', { secondsBeforeEnd: Number(e.target.value) })} />
+              <NumberInput min={10} max={1800} value={o.secondsBeforeEnd} onChange={(v) => set('overlayBumper', { secondsBeforeEnd: v })} />
             </label>
             <label>
               Shows for (seconds)
-              <input type="number" min={5} max={120} value={o.showFor} onChange={(e) => set('overlayBumper', { showFor: Number(e.target.value) })} />
+              <NumberInput min={5} max={120} value={o.showFor} onChange={(v) => set('overlayBumper', { showFor: v })} />
             </label>
           </>
         )}
@@ -106,7 +107,7 @@ export function ScreenSettings({ value, onChange, channel, upload, remove, busy 
           <>
             <label>
               Shown for the last (seconds)
-              <input type="number" min={3} max={120} value={c.secondsBeforeEnd} onChange={(e) => set('cue', { secondsBeforeEnd: Number(e.target.value) })} />
+              <NumberInput min={3} max={120} value={c.secondsBeforeEnd} onChange={(v) => set('cue', { secondsBeforeEnd: v })} />
             </label>
             <label>
               Style

@@ -3,6 +3,7 @@ import type { Marathon, Repeat } from '@skiibox/shared';
 import { api } from '../api';
 import { DAY_NAMES, hhmm, toMin, uid, WEEK } from '../time';
 import { ContentPicker } from './ContentPicker';
+import { NumberInput } from './NumberInput';
 
 const NTH = ['First', 'Second', 'Third', 'Fourth', 'Last'];
 
@@ -101,7 +102,7 @@ function MarathonForm({ m, patch }: { m: Marathon; patch: (p: Partial<Marathon>)
         {r.every === 'month' && r.monthMode !== 'weekday' && (
           <label>
             Day of the month
-            <input type="number" min={1} max={31} value={r.day ?? 1} onChange={(e) => setRepeat({ day: Number(e.target.value) })} />
+            <NumberInput min={1} max={31} value={r.day ?? 1} onChange={(v) => setRepeat({ day: v })} />
           </label>
         )}
         {r.every === 'month' && r.monthMode === 'weekday' && (
@@ -137,11 +138,11 @@ function MarathonForm({ m, patch }: { m: Marathon; patch: (p: Partial<Marathon>)
         <label>
           Length
           <span className="row" style={{ gap: '0.4rem' }}>
-            <input
-              type="number"
+            <NumberInput
               min={1}
+              max={m.length.kind === 'episodes' ? 1000 : 1440}
               value={m.length.value}
-              onChange={(e) => patch({ length: { ...m.length, value: Math.max(1, Number(e.target.value)) } })}
+              onChange={(v) => patch({ length: { ...m.length, value: v } })}
               style={{ width: '6rem' }}
             />
             <select value={m.length.kind} onChange={(e) => patch({ length: { ...m.length, kind: e.target.value as Marathon['length']['kind'] } })}>

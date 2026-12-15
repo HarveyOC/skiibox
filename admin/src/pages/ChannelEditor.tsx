@@ -1,0 +1,292 @@
+import { useEffect, useState } from 'react';
+import type { Channel, ChannelConfig, SortMode } from '@skiibox/shared';
+import { api, upload } from '../api';
+import { ContentPicker } from '../components/ContentPicker';
+
+const SORT_MODES: { id: SortMode; label: string }[] = [
+  { id: 'random', label: 'Random' },
+  { id: 'cyclic', label: 'Cyclic (random show, episodes in order)' },
+  { id: 'blockShuffle', label: 'Block shuffle (N in a row, random episodes)' },
+  { id: 'blockCyclic', label: 'Block cyclic (N in a row, in order)' },
+  { id: 'marathonShuffle', label: 'Marathon shuffle (whole show, random order)' },
+  { id: 'marathonCyclic', label: 'Marathon cyclic (whole show, in order)' },
+  { id: 'roundRobinShuffle', label: 'Round robin shuffle' },
+  { id: 'roundRobinCyclic', label: 'Round robin cyclic' },
+  { id: 'playlist', label: 'Playlist order' },
+];
+const IN_ORDER = new Set<SortMode>(['cyclic', 'blockCyclic', 'marathonCyclic', 'roundRobinCyclic']);
+const CYCLIC = IN_ORDER;
+
+const blank = (): ChannelConfig => ({
+  number: 1,
+  name: '',
+  enabled: true,
+  sortMode: 'random',
+  blockSize: 2,
+  episodeStart: 'first',
+  includeSpecials: false,
+  balance: 'off',
+  maxMoviesPerDay: null,
+  content: [],
+  breaks: { enabled: false, alignment: 30, adsPerBreak: 3, adCategories: [], identPosition: 'start', bumperSeconds: 0 },
+});
+
+export function ChannelEditor({ channelId }: { channelId: string | null }) {
+  const [cfg, setCfg] = useState<ChannelConfig | null>(channelId ? null : blank());
+  const [channel, setChannel] = useState<Channel | null>(null);
+  const [categories, setCategories] = useState<{ name: string; count: number }[]>([]);
+  const [status, setStatus] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    api<{ name: string; count: number }[]>('GET', '/api/ads/categories').then(setCategories).catch(() => {});
+    if (channelId)
+      api<Channel>('GET', `/api/admin/channels/${channelId}`)
+        .then((c) => {
+          setChannel(c);
+          const { id, logoUrl, idents, ...rest } = c;
+          setCfg(rest);
+        })
+        .catch((e) => setStatus(e.message));
+    else
+      api<Channel[]>('GET', '/api/admin/channels').then((cs) =>
+        setCfg((c) => c && { ...c, number: cs.reduce((m, x) => Math.max(m, x.number), 0) + 1 }),
+      );
+  }, [channelId]);
+
+  if (!cfg) return <p className="muted">{status || 'Loading…'}</p>;
+  const set = (patch: Partial<ChannelConfig>) => setCfg({ ...cfg, ...patch });
+  const setBreaks = (patch: Partial<ChannelConfig['breaks']>) => set({ breaks: { ...cfg.breaks, ...patch } });
+
+  const save = async () => {
+    setBusy(true);
+    setStatus('');
+    try {
+      if (channelId) {
+        setChannel(await api<Channel>('PUT', `/api/admin/channels/${channelId}`, cfg));
+        setStatus('Saved. The schedule is rebuilding from the next programme.');
+      } else {
+        const c = await api<Channel>('POST', '/api/admin/channels', cfg);
+        location.hash = `/channels/${c.id}`;
+      }
+    } catch (e) {
+      setStatus((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const doUpload = async (kind: 'logo' | 'idents', file?: File) => {
+    if (!file || !channelId) return;
+    setBusy(true);
+    setStatus(kind === 'idents' ? 'Uploading ident…' : 'Uploading logo…');
+    try {
+      setChannel(await upload<Channel>(`/api/admin/channels/${channelId}/${kind}`, file));
+      setStatus('Uploaded.');
+    } catch (e) {
+      setStatus((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <>
+      <div className="row">
+        <h1>{channelId ? `Edit ${channel?.name ?? ''}` : 'New channel'}</h1>
+        <span className="spacer" />
+        {channelId && <a href={`#/channels/${channelId}/schedule`}>Schedule</a>}
+      </div>
+
+      <div className="panel grid">
+        <label>
+          Number
+          <input type="number" min={1} value={cfg.number} onChange={(e) => set({ number: Number(e.target.value) })} />
+        </label>
+        <label>
+          Name
+          <input value={cfg.name} onChange={(e) => set({ name: e.target.value })} />
+        </label>
+        <label className="inline">
+          <input type="checkbox" checked={cfg.enabled} onChange={(e) => set({ enabled: e.target.checked })} /> On air
+        </label>
+      </div>
+
+      <h2>Content</h2>
+      <ContentPicker value={cfg.content} onChange={(content) => set({ content })} />
+
+      <h2>Scheduling</h2>
+      <div className="panel grid">
+        <label>
+          Sort mode
+          <select value={cfg.sortMode} onChange={(e) => set({ sortMode: e.target.value as SortMode })}>
+            {SORT_MODES.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        {(cfg.sortMode === 'blockShuffle' || cfg.sortMode === 'blockCyclic') && (
+          <label>
+            Episodes in a row
+            <input type="number" min={2} value={cfg.blockSize} onChange={(e) => set({ blockSize: Math.max(2, Number(e.target.value)) })} />
+          </label>
+        )}
+        {IN_ORDER.has(cfg.sortMode) && (
+          <label>
+            New shows start at
+            <select value={cfg.episodeStart} onChange={(e) => set({ episodeStart: e.target.value as 'first' | 'random' })}>
+              <option value="first">Episode 1</option>
+              <option value="random">A random episode</option>
+            </select>
+          </label>
+        )}
+        <label>
+          Balance
+          <select value={cfg.balance} disabled={CYCLIC.has(cfg.sortMode)} onChange={(e) => set({ balance: e.target.value as ChannelConfig['balance'] })}>
+            <option value="off">Off</option>
+            <option value="count">By episode count</option>
+            <option value="runtime">By total runtime</option>
+          </select>
+        </label>
+        <label>
+          Max movies per day (blank = no limit)
+          <input
+            type="number"
+            min={0}
+            value={cfg.maxMoviesPerDay ?? ''}
+            onChange={(e) => set({ maxMoviesPerDay: e.target.value === '' ? null : Number(e.target.value) })}
+          />
+        </label>
+        <label className="inline">
+          <input type="checkbox" checked={cfg.includeSpecials} onChange={(e) => set({ includeSpecials: e.target.checked })} /> Include specials (season 0)
+        </label>
+      </div>
+
+      <h2>Breaks</h2>
+      <div className="panel grid">
+        <label className="inline">
+          <input type="checkbox" checked={cfg.breaks.enabled} onChange={(e) => setBreaks({ enabled: e.target.checked })} /> Breaks between programmes
+        </label>
+        {cfg.breaks.enabled && (
+          <>
+            <label>
+              Next programme starts on
+              <select value={cfg.breaks.alignment} onChange={(e) => setBreaks({ alignment: Number(e.target.value) as ChannelConfig['breaks']['alignment'] })}>
+                <option value={60}>The hour (:00)</option>
+                <option value={30}>The half hour (:00, :30)</option>
+                <option value={15}>The quarter hour (:00, :15, :30, :45)</option>
+                <option value={0}>No alignment</option>
+              </select>
+            </label>
+            {cfg.breaks.alignment === 0 && (
+              <label>
+                Ads per break
+                <input type="number" min={1} max={10} value={cfg.breaks.adsPerBreak} onChange={(e) => setBreaks({ adsPerBreak: Number(e.target.value) })} />
+              </label>
+            )}
+            <label>
+              Idents
+              <select value={cfg.breaks.identPosition} onChange={(e) => setBreaks({ identPosition: e.target.value as ChannelConfig['breaks']['identPosition'] })}>
+                <option value="none">None</option>
+                <option value="start">Start of break</option>
+                <option value="end">End of break</option>
+                <option value="both">Both</option>
+              </select>
+            </label>
+            <label>
+              Full-screen bumper (seconds, 0 = off)
+              <input
+                type="number"
+                min={0}
+                max={30}
+                value={cfg.breaks.bumperSeconds}
+                onChange={(e) => {
+                  const v = Number(e.target.value);
+                  setBreaks({ bumperSeconds: v <= 0 ? 0 : Math.min(30, Math.max(10, v)) });
+                }}
+              />
+            </label>
+            <div>
+              <div className="muted" style={{ fontSize: '0.85rem', marginBottom: '0.3rem' }}>
+                Ad categories
+              </div>
+              {categories.length === 0 && <div className="muted">No tagged ads found. Set the ads library in Settings.</div>}
+              {categories.map((c) => (
+                <label key={c.name} className="inline">
+                  <input
+                    type="checkbox"
+                    checked={cfg.breaks.adCategories.includes(c.name)}
+                    onChange={(e) =>
+                      setBreaks({
+                        adCategories: e.target.checked ? [...cfg.breaks.adCategories, c.name] : cfg.breaks.adCategories.filter((x) => x !== c.name),
+                      })
+                    }
+                  />{' '}
+                  {c.name} <span className="muted">({c.count})</span>
+                </label>
+              ))}
+            </div>
+          </>
+        )}
+      </div>
+
+      {channel && (
+        <>
+          <h2>Logo and idents</h2>
+          <div className="panel cols">
+            <div>
+              <div className="row">
+                {channel.logoUrl ? <img className="logo" src={channel.logoUrl} alt="logo" /> : <span className="muted">No logo</span>}
+                <input type="file" accept="image/*" disabled={busy} onChange={(e) => doUpload('logo', e.target.files?.[0])} />
+              </div>
+            </div>
+            <div>
+              <table>
+                <tbody>
+                  {channel.idents.map((i) => (
+                    <tr key={i.id}>
+                      <td>{i.name}</td>
+                      <td className="muted">{(i.durationMs / 1000).toFixed(1)}s</td>
+                      <td>
+                        <button
+                          className="link"
+                          onClick={async () => setChannel(await api<Channel>('DELETE', `/api/admin/channels/${channel.id}/idents/${i.id}`))}
+                        >
+                          ✕
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <input type="file" accept="video/*" disabled={busy} onChange={(e) => doUpload('idents', e.target.files?.[0])} style={{ marginTop: '0.5rem' }} />
+            </div>
+          </div>
+        </>
+      )}
+
+      <div className="row" style={{ marginTop: '1.5rem' }}>
+        <button onClick={save} disabled={busy}>
+          {channelId ? 'Save' : 'Create channel'}
+        </button>
+        {channelId && (
+          <button
+            className="danger"
+            disabled={busy}
+            onClick={async () => {
+              if (!confirm(`Delete channel ${cfg.number} ${cfg.name}?`)) return;
+              await api('DELETE', `/api/admin/channels/${channelId}`);
+              location.hash = '/';
+            }}
+          >
+            Delete
+          </button>
+        )}
+        <span className="muted">{status}</span>
+      </div>
+      {!channelId && <p className="muted">Logo and idents can be added after the channel is created.</p>}
+    </>
+  );
+}

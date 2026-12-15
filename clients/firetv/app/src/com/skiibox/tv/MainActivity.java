@@ -1,0 +1,128 @@
+package com.skiibox.tv;
+
+import android.app.Activity;
+import android.os.Bundle;
+import android.view.KeyEvent;
+import android.view.View;
+import android.view.WindowManager;
+import android.webkit.JavascriptInterface;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+
+/**
+ * Fire TV launcher: a full-screen WebView that shows the bundled server-address page,
+ * then the TV interface served by skiibox at /tv (so the screens update with the Docker image).
+ * Remote keys the WebView doesn't pass to pages (Back, Menu, Guide, CH+/−) are re-sent
+ * as the webOS key codes the TV interface already understands.
+ */
+public class MainActivity extends Activity {
+    private static final String USER_AGENT_TAG = " skiibox-firetv/0.1.0";
+    private WebView web;
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+
+        web = new WebView(this);
+        web.setBackgroundColor(0xFF000000);
+        WebSettings s = web.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        s.setMediaPlaybackRequiresUserGesture(false);
+        s.setUseWideViewPort(true); // honour the pages' width=1920 viewport
+        s.setLoadWithOverviewMode(true);
+        s.setAllowFileAccess(true); // the bundled launcher page
+        s.setUserAgentString(s.getUserAgentString() + USER_AGENT_TAG);
+
+        // Lets the pages' window.close() exit the app, as it does on webOS.
+        web.addJavascriptInterface(new Bridge(), "SkiiboxApp");
+        web.setWebViewClient(new WebViewClient() {
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                view.evaluateJavascript("window.close = function () { SkiiboxApp.exit(); };", null);
+            }
+        });
+
+        setContentView(web);
+        hideSystemUi();
+        if (savedInstanceState == null) web.loadUrl("file:///android_asset/index.html");
+        else web.restoreState(savedInstanceState);
+        web.requestFocus();
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent e) {
+        int code = webKeyCode(e.getKeyCode());
+        if (code == 0) return super.dispatchKeyEvent(e);
+        if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) {
+            web.evaluateJavascript(
+                "(function(){var t=document.activeElement||document.body||document;"
+                    + "t.dispatchEvent(new KeyboardEvent('keydown',{keyCode:" + code + ",which:" + code
+                    + ",bubbles:true,cancelable:true}));})();",
+                null);
+        }
+        return true;
+    }
+
+    /** Android key → the key code the skiibox pages expect, or 0 to let the WebView handle it. */
+    private static int webKeyCode(int key) {
+        switch (key) {
+            case KeyEvent.KEYCODE_BACK: return 461; // webOS Back
+            case KeyEvent.KEYCODE_MENU:
+            case KeyEvent.KEYCODE_GUIDE: return 458; // webOS GUIDE
+            case KeyEvent.KEYCODE_CHANNEL_UP: return 33;
+            case KeyEvent.KEYCODE_CHANNEL_DOWN: return 34;
+            default: return 0;
+        }
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) hideSystemUi();
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle out) {
+        super.onSaveInstanceState(out);
+        web.saveState(out);
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        web.onPause();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        web.onResume();
+    }
+
+    @Override
+    protected void onDestroy() {
+        web.destroy();
+        super.onDestroy();
+    }
+
+    @SuppressWarnings("deprecation")
+    private void hideSystemUi() {
+        getWindow().getDecorView().setSystemUiVisibility(
+            View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+    }
+
+    private class Bridge {
+        @JavascriptInterface
+        public void exit() {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    finish();
+                }
+            });
+        }
+    }
+}

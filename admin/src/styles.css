@@ -1,0 +1,45 @@
+:root {
+  font-family: system-ui, sans-serif;
+  color: #e8eaf0;
+  background: #14161c;
+  --panel: #1e2129;
+  --line: #2e323d;
+  --accent: #4f8cff;
+  --muted: #8a90a0;
+  --danger: #ff5f5f;
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+header { display: flex; align-items: center; gap: 1.5rem; padding: 0.75rem 1.5rem; background: var(--panel); border-bottom: 1px solid var(--line); }
+header nav { display: flex; gap: 1rem; }
+a { color: var(--accent); text-decoration: none; }
+main { padding: 1.5rem; max-width: 1200px; margin: 0 auto; }
+main.narrow { max-width: 360px; margin-top: 10vh; }
+h1 { font-size: 1.4rem; margin: 0 0 1rem; }
+h2 { font-size: 1.05rem; margin: 1.5rem 0 0.75rem; }
+.spacer { flex: 1; }
+.muted { color: var(--muted); }
+.error { color: var(--danger); }
+.row { display: flex; gap: 1rem; align-items: center; flex-wrap: wrap; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 0.75rem 1.25rem; }
+.cols { display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem; }
+label { display: flex; flex-direction: column; gap: 0.3rem; font-size: 0.85rem; color: var(--muted); }
+label.inline { flex-direction: row; align-items: center; color: inherit; font-size: 0.95rem; }
+input, select, button { font: inherit; color: inherit; background: #0f1115; border: 1px solid var(--line); border-radius: 6px; padding: 0.45rem 0.6rem; }
+input[type='checkbox'] { padding: 0; }
+button { background: var(--accent); border-color: var(--accent); color: white; cursor: pointer; }
+button.secondary { background: transparent; color: inherit; border-color: var(--line); }
+button.danger { background: transparent; border-color: var(--danger); color: var(--danger); }
+button.link { background: none; border: none; color: var(--accent); padding: 0; }
+button:disabled { opacity: 0.5; cursor: default; }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 1rem; }
+table { width: 100%; border-collapse: collapse; }
+td, th { text-align: left; padding: 0.45rem 0.5rem; border-bottom: 1px solid var(--line); }
+th { color: var(--muted); font-weight: 500; font-size: 0.85rem; }
+.tree { max-height: 480px; overflow: auto; }
+.tree ul { list-style: none; margin: 0; padding-left: 1.2rem; }
+.tree > ul { padding-left: 0; }
+.tree li { margin: 0.15rem 0; }
+.tree .toggle { width: 1.2rem; display: inline-block; cursor: pointer; color: var(--muted); }
+.logo { max-height: 48px; max-width: 120px; background: #0f1115; padding: 4px; border-radius: 4px; }
+.kind-ad, .kind-ident, .kind-bumper, .kind-standby { color: var(--muted); font-size: 0.9rem; }

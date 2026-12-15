@@ -1,0 +1,15 @@
+services:
+  skiibox:
+    build:
+      context: .
+      dockerfile: server/Dockerfile
+    container_name: skiibox
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      JELLYFIN_URL: https://jellyfin.deerbeg.uk
+      JELLYFIN_API_KEY: ${JELLYFIN_API_KEY}
+      TZ: Europe/London
+    volumes:
+      - ./data:/data

@@ -1,0 +1,275 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { randomUUID } from 'node:crypto';
+import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastify';
+import multipart from '@fastify/multipart';
+import fastifyStatic from '@fastify/static';
+import type { ChannelSummary, GuideChannel, LoginResponse, NowPlaying, ScheduleKind } from '@skiibox/shared';
+import { Auth } from './auth.js';
+import type { Config } from './config.js';
+import { Store, toPublicChannel } from './db.js';
+import { Jellyfin, JellyfinError } from './jellyfin.js';
+import { loadAds } from './library.js';
+import { IMAGE_EXT, MediaStore, probeDurationMs, VIDEO_EXT } from './media.js';
+import { Scheduler } from './scheduler.js';
+import * as validate from './validate.js';
+
+const HOUR = 60 * 60 * 1000;
+const MAX_UPLOAD = 500 * 1024 * 1024;
+
+export interface App {
+  server: FastifyInstance;
+  store: Store;
+  scheduler: Scheduler;
+}
+
+export async function buildApp(config: Config, opts: FastifyServerOptions & { now?: () => number } = {}): Promise<App> {
+  const { now = Date.now, ...fastifyOpts } = opts;
+  const server = Fastify({ logger: true, ...fastifyOpts });
+  const store = new Store(config.dataDir);
+  const media = new MediaStore(config.dataDir);
+  const jf = new Jellyfin(config.jellyfinUrl, config.jellyfinApiKey);
+  const auth = new Auth(jf);
+  const scheduler = new Scheduler(store, jf, server.log, config.timeZone, now);
+
+  await server.register(multipart, { limits: { fileSize: MAX_UPLOAD, files: 1 } });
+
+  server.setErrorHandler((err, req, reply) => {
+    if (err instanceof validate.ValidationError) return reply.code(400).send({ error: err.message });
+    if (err instanceof JellyfinError) {
+      req.log.warn({ err }, 'jellyfin request failed');
+      return reply.code(err.status === 401 ? 401 : 502).send({ error: err.message });
+    }
+    req.log.error({ err });
+    const status = (err as { statusCode?: number }).statusCode ?? 500;
+    return reply.code(status).send({ error: status < 500 ? (err as Error).message : 'Server error' });
+  });
+
+  // ---- Public ----
+
+  server.get('/api/health', async () => ({ ok: true }));
+
+  /** Where clients stream from. */
+  server.get('/api/client-config', async () => ({ jellyfinUrl: config.jellyfinUrl }));
+
+  server.post('/api/auth/login', async (req, reply): Promise<LoginResponse | void> => {
+    const { username, password } = (req.body ?? {}) as { username?: string; password?: string };
+    if (!username) return reply.code(400).send({ error: 'username is required' });
+    try {
+      return await jf.login(username, password ?? '');
+    } catch (err) {
+      if (err instanceof JellyfinError && err.status === 401)
+        return reply.code(401).send({ error: 'Wrong username or password' });
+      throw err;
+    }
+  });
+
+  // Logos and idents are fetched by <img>/<video> tags, which can't send auth headers.
+  await server.register(fastifyStatic, { root: media.logos, prefix: '/media/logos/', decorateReply: false });
+  await server.register(fastifyStatic, { root: media.idents, prefix: '/media/idents/', decorateReply: false });
+
+  // ---- Any signed-in user (clients) ----
+
+  await server.register(async (api) => {
+    api.addHook('preHandler', auth.requireUser);
+
+    api.get('/api/auth/me', async (req) => req.user);
+
+    api.get('/api/channels', async (): Promise<ChannelSummary[]> =>
+      store
+        .listChannels()
+        .filter((c) => c.enabled)
+        .map((c) => {
+          const p = toPublicChannel(c);
+          return { id: p.id, number: p.number, name: p.name, logoUrl: p.logoUrl };
+        }),
+    );
+
+    api.get('/api/channels/:id/now', async (req, reply): Promise<NowPlaying | void> => {
+      const { id } = req.params as { id: string };
+      if (!store.getChannel(id)) return reply.code(404).send({ error: 'No such channel' });
+      const t = now();
+      const item = store.itemAt(id, t);
+      const upcoming = store.itemsFrom(id, item ? item.end : t, 10);
+      return { channelId: id, serverTime: t, item, offsetMs: item ? t - item.start : 0, upcoming };
+    });
+
+    api.get('/api/channels/:id/schedule', async (req, reply) => {
+      const { id } = req.params as { id: string };
+      if (!store.getChannel(id)) return reply.code(404).send({ error: 'No such channel' });
+      const q = req.query as { from?: string; to?: string; kinds?: string };
+      const from = q.from ? Number(q.from) : now();
+      const to = q.to ? Number(q.to) : from + 24 * HOUR;
+      const kinds = q.kinds ? (q.kinds.split(',') as ScheduleKind[]) : undefined;
+      return store.itemsBetween(id, from, to, kinds);
+    });
+
+    /** EPG: programmes for every channel in a window (default: next 6 hours). */
+    api.get('/api/guide', async (req): Promise<GuideChannel[]> => {
+      const q = req.query as { from?: string; to?: string };
+      const from = q.from ? Number(q.from) : now();
+      const to = q.to ? Number(q.to) : from + 6 * HOUR;
+      return store
+        .listChannels()
+        .filter((c) => c.enabled)
+        .map((c) => {
+          const p = toPublicChannel(c);
+          return {
+            id: p.id,
+            number: p.number,
+            name: p.name,
+            logoUrl: p.logoUrl,
+            programmes: store.itemsBetween(c.id, from, to, ['programme']),
+          };
+        });
+    });
+  });
+
+  // ---- Admins only ----
+
+  await server.register(async (admin) => {
+    admin.addHook('preHandler', auth.requireAdmin);
+
+    admin.get('/api/settings', async () => store.getSettings());
+    admin.put('/api/settings', async (req) => {
+      const s = validate.settings(req.body);
+      store.saveSettings(s);
+      for (const c of store.listChannels()) void scheduler.rebuild(c.id);
+      return s;
+    });
+
+    admin.get('/api/library/views', async (req) => jf.views(req.jellyfinToken, req.user.id));
+    admin.get('/api/library/items', async (req) => {
+      const q = req.query as { parentId?: string; search?: string };
+      if (!q.parentId && !q.search) throw new validate.ValidationError('parentId or search is required');
+      return jf.browse(req.jellyfinToken, req.user.id, q.parentId ?? '', q.search?.trim() || undefined);
+    });
+    admin.get('/api/ads/categories', async () => {
+      const ads = await loadAds(jf, store.getSettings().adsLibraryId);
+      const tags = new Map<string, number>();
+      for (const a of ads) for (const t of a.tags) tags.set(t, (tags.get(t) ?? 0) + 1);
+      return [...tags].map(([name, count]) => ({ name, count })).sort((a, b) => a.name.localeCompare(b.name));
+    });
+
+    admin.get('/api/admin/channels', async () => store.listChannels().map(toPublicChannel));
+
+    admin.get('/api/admin/channels/:id', async (req, reply) => {
+      const c = store.getChannel((req.params as { id: string }).id);
+      return c ? toPublicChannel(c) : reply.code(404).send({ error: 'No such channel' });
+    });
+
+    admin.post('/api/admin/channels', async (req, reply) => {
+      const cfg = validate.channelConfig(req.body);
+      if (store.numberTaken(cfg.number)) throw new validate.ValidationError(`Channel ${cfg.number} already exists`);
+      const c = store.createChannel(cfg);
+      void scheduler.rebuild(c.id);
+      return reply.code(201).send(toPublicChannel(c));
+    });
+
+    admin.put('/api/admin/channels/:id', async (req, reply) => {
+      const { id } = req.params as { id: string };
+      if (!store.getChannel(id)) return reply.code(404).send({ error: 'No such channel' });
+      const cfg = validate.channelConfig(req.body);
+      if (store.numberTaken(cfg.number, id)) throw new validate.ValidationError(`Channel ${cfg.number} already exists`);
+      store.updateChannel(id, cfg);
+      void scheduler.rebuild(id);
+      return toPublicChannel(store.getChannel(id)!);
+    });
+
+    admin.delete('/api/admin/channels/:id', async (req, reply) => {
+      const { id } = req.params as { id: string };
+      const c = store.getChannel(id);
+      if (!c) return reply.code(404).send({ error: 'No such channel' });
+      await scheduler.idle(id);
+      store.deleteChannel(id);
+      media.remove(media.logos, c.logo);
+      for (const i of c.idents) media.remove(media.idents, i.file);
+      return reply.code(204).send();
+    });
+
+    admin.post('/api/admin/channels/:id/logo', async (req, reply) => {
+      const { id } = req.params as { id: string };
+      const c = store.getChannel(id);
+      if (!c) return reply.code(404).send({ error: 'No such channel' });
+      const file = await req.file();
+      if (!file) throw new validate.ValidationError('Attach an image');
+      const name = await media.save(file, media.logos, IMAGE_EXT).catch((e: Error) => {
+        throw new validate.ValidationError(e.message);
+      });
+      media.remove(media.logos, c.logo);
+      store.setLogo(id, name);
+      return toPublicChannel(store.getChannel(id)!);
+    });
+
+    admin.delete('/api/admin/channels/:id/logo', async (req, reply) => {
+      const { id } = req.params as { id: string };
+      const c = store.getChannel(id);
+      if (!c) return reply.code(404).send({ error: 'No such channel' });
+      media.remove(media.logos, c.logo);
+      store.setLogo(id, null);
+      return toPublicChannel(store.getChannel(id)!);
+    });
+
+    admin.post('/api/admin/channels/:id/idents', async (req, reply) => {
+      const { id } = req.params as { id: string };
+      const c = store.getChannel(id);
+      if (!c) return reply.code(404).send({ error: 'No such channel' });
+      const file = await req.file();
+      if (!file) throw new validate.ValidationError('Attach a video');
+      const original = file.filename;
+      const name = await media.save(file, media.idents, VIDEO_EXT).catch((e: Error) => {
+        throw new validate.ValidationError(e.message);
+      });
+      let durationMs: number;
+      try {
+        durationMs = await probeDurationMs(path.join(media.idents, name));
+      } catch {
+        media.remove(media.idents, name);
+        throw new validate.ValidationError('Could not read the video length. Is it a valid video file?');
+      }
+      store.setIdents(id, [...c.idents, { id: randomUUID(), name: original, file: name, durationMs }]);
+      void scheduler.rebuild(id);
+      return toPublicChannel(store.getChannel(id)!);
+    });
+
+    admin.delete('/api/admin/channels/:id/idents/:identId', async (req, reply) => {
+      const { id, identId } = req.params as { id: string; identId: string };
+      const c = store.getChannel(id);
+      const ident = c?.idents.find((i) => i.id === identId);
+      if (!c || !ident) return reply.code(404).send({ error: 'No such ident' });
+      store.setIdents(id, c.idents.filter((i) => i.id !== identId));
+      await scheduler.rebuild(id);
+      media.remove(media.idents, ident.file);
+      return toPublicChannel(store.getChannel(id)!);
+    });
+  });
+
+  // ---- Web player ----
+
+  if (fs.existsSync(path.join(config.webDir, 'index.html'))) {
+    await server.register(fastifyStatic, { root: config.webDir, prefix: '/watch/', decorateReply: false });
+    server.get('/watch', async (_req, reply) => reply.redirect('/watch/'));
+    // TV interface, loaded by the webOS launcher.
+    server.get('/tv', async (_req, reply) => reply.redirect('/watch/tv.html'));
+  }
+
+  // ---- Admin web UI ----
+
+  if (fs.existsSync(path.join(config.adminDir, 'index.html'))) {
+    await server.register(fastifyStatic, { root: config.adminDir, prefix: '/', wildcard: false });
+    server.setNotFoundHandler((req, reply) => {
+      if (req.method === 'GET' && !req.url.startsWith('/api/') && !req.url.startsWith('/media/') && !req.url.startsWith('/watch') && req.url !== '/tv')
+        return reply.sendFile('index.html');
+      return reply.code(404).send({ error: 'Not found' });
+    });
+  } else {
+    server.log.warn({ adminDir: config.adminDir }, 'admin UI not built; serving the API only');
+  }
+
+  server.addHook('onClose', async () => {
+    scheduler.stop();
+    store.db.close();
+  });
+
+  return { server, store, scheduler };
+}

@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1920, initial-scale=1.0" />
+    <title>skiibox</title>
+    <style>
+      html, body { margin: 0; height: 100%; background: #000; color: #eee; font: 28px system-ui, sans-serif; cursor: none; }
+      main { display: grid; gap: 24px; width: 760px; margin: 260px auto 0; }
+      h1 { margin: 0; font-size: 64px; }
+      p { margin: 0; color: #aab; }
+      input { font: inherit; padding: 16px 20px; border-radius: 10px; border: 3px solid #8ab4ff; background: #1a1a1a; color: inherit; outline: none; }
+      .error { color: #ff7b7b; min-height: 1.2em; }
+      [hidden] { display: none !important; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>skiibox</h1>
+      <section id="connecting" hidden>
+        <p id="connecting-text"></p>
+        <p>Press OK to change the server address.</p>
+      </section>
+      <form id="form" hidden>
+        <p>Enter the address of your skiibox server, for example <b>192.168.1.20:8080</b>.</p>
+        <br />
+        <input id="address" autocomplete="off" />
+        <p class="error" id="error"></p>
+      </form>
+    </main>
+    <script>
+      // Launcher: remembers the skiibox server address and opens its TV interface.
+      // The interface itself is served by skiibox, so it updates with the Docker image.
+      var KEY = 'skiibox.server';
+      var connecting = document.getElementById('connecting');
+      var form = document.getElementById('form');
+      var input = document.getElementById('address');
+      var error = document.getElementById('error');
+      var leaving = 0;
+
+      function normalise(text) {
+        var a = text.trim().replace(/\/+$/, '');
+        if (!a) return '';
+        if (!/^https?:\/\//i.test(a)) {
+          a = 'http://' + a;
+          if (!/:\d+$/.test(a)) a += ':8080';
+        }
+        return a;
+      }
+
+      // Resolves if anything answers at the address (no-cors: we only need to know it's there).
+      function reachable(address) {
+        return new Promise(function (resolve, reject) {
+          var t = setTimeout(function () { reject(new Error('timeout')); }, 6000);
+          fetch(address + '/api/health', { mode: 'no-cors', cache: 'no-store' }).then(
+            function () { clearTimeout(t); resolve(); },
+            function (e) { clearTimeout(t); reject(e); }
+          );
+        });
+      }
+
+      function showForm(message, address) {
+        clearTimeout(leaving);
+        connecting.hidden = true;
+        form.hidden = false;
+        error.textContent = message || '';
+        input.value = address || localStorage.getItem(KEY) || '';
+        input.focus();
+      }
+
+      function connect(address) {
+        form.hidden = true;
+        connecting.hidden = false;
+        document.getElementById('connecting-text').textContent = 'Connecting to ' + address + '…';
+        var started = Date.now();
+        reachable(address).then(
+          function () {
+            localStorage.setItem(KEY, address);
+            // Leave a moment to press OK and change the address.
+            leaving = setTimeout(function () {
+              if (!connecting.hidden) location.replace(address + '/tv');
+            }, Math.max(0, 1500 - (Date.now() - started)));
+          },
+          function () {
+            if (!connecting.hidden) showForm("Couldn't reach " + address + '. Check the address and that skiibox is running.', address);
+          }
+        );
+      }
+
+      form.addEventListener('submit', function (e) {
+        e.preventDefault();
+        var a = normalise(input.value);
+        if (a) connect(a);
+      });
+
+      document.addEventListener('keydown', function (e) {
+        if (e.keyCode === 461) {
+          // Back: close the app.
+          e.preventDefault();
+          window.close();
+        } else if (e.keyCode === 13 && !connecting.hidden) {
+          e.preventDefault();
+          showForm();
+        }
+      });
+
+      var saved = localStorage.getItem(KEY);
+      if (saved) connect(saved);
+      else showForm();
+    </script>
+  </body>
+</html>

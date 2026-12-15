@@ -1,0 +1,99 @@
+import type { ChannelConfig } from '@skiibox/shared';
+import type { EngineItem, Group, GroupKind } from './engine/types.js';
+import { type Jellyfin, type JfItem, ticksToMs } from './jellyfin.js';
+
+function toEngineItem(i: JfItem): EngineItem {
+  return {
+    id: i.Id,
+    name: i.Name,
+    type: i.Type,
+    runtimeMs: ticksToMs(i.RunTimeTicks),
+    seriesName: i.SeriesName ?? null,
+    season: i.ParentIndexNumber ?? null,
+    episode: i.IndexNumber ?? null,
+  };
+}
+
+const byEpisode = (a: EngineItem, b: EngineItem) =>
+  (a.season ?? 0) - (b.season ?? 0) || (a.episode ?? 0) - (b.episode ?? 0) || a.name.localeCompare(b.name);
+
+/**
+ * Turns the ticked selections of a channel into schedulable groups.
+ * Shows are re-read on every build, so new episodes of a ticked show join automatically.
+ */
+export async function resolveGroups(jf: Jellyfin, cfg: ChannelConfig): Promise<Group[]> {
+  const groups = new Map<string, Group>();
+  const add = (key: string, name: string, kind: GroupKind, weight: number, items: EngineItem[]) => {
+    const g = groups.get(key);
+    if (g) {
+      g.weight = Math.max(g.weight, weight);
+      const seen = new Set(g.items.map((i) => i.id));
+      g.items.push(...items.filter((i) => !seen.has(i.id)));
+    } else groups.set(key, { key, name, kind, weight, items: [...items] });
+  };
+
+  const singles = cfg.content.filter((s) => ['Episode', 'Movie', 'Audio', 'MusicVideo', 'Video'].includes(s.type));
+  const singleItems = new Map((await jf.byIds(singles.map((s) => s.itemId))).map((i) => [i.Id, i]));
+
+  for (const sel of cfg.content) {
+    const weight = sel.weight ?? 50;
+    switch (sel.type) {
+      case 'Series':
+        add(`show:${sel.itemId}`, sel.name, 'show', weight, (await jf.descendants(sel.itemId)).map(toEngineItem));
+        break;
+      case 'Season': {
+        const key = `show:${sel.seriesId ?? sel.itemId}`;
+        add(key, sel.seriesName ?? sel.name, 'show', weight, (await jf.descendants(sel.itemId)).map(toEngineItem));
+        break;
+      }
+      case 'Episode': {
+        const i = singleItems.get(sel.itemId);
+        if (i) add(`show:${sel.seriesId ?? i.SeriesId ?? sel.itemId}`, sel.seriesName ?? i.SeriesName ?? sel.name, 'show', weight, [toEngineItem(i)]);
+        break;
+      }
+      case 'Movie': {
+        const i = singleItems.get(sel.itemId);
+        if (i) add(`movie:${sel.itemId}`, sel.name, 'movie', weight, [toEngineItem(i)]);
+        break;
+      }
+      case 'Audio':
+      case 'MusicVideo':
+      case 'Video': {
+        const i = singleItems.get(sel.itemId);
+        if (i) add(`item:${sel.itemId}`, sel.name, 'single', weight, [toEngineItem(i)]);
+        break;
+      }
+      case 'Playlist':
+        add(`pl:${sel.itemId}`, sel.name, 'playlist', weight, (await jf.playlistItems(sel.itemId)).map(toEngineItem));
+        break;
+      default:
+        // BoxSet (collection), MusicAlbum, Folder and similar containers.
+        add(`col:${sel.itemId}`, sel.name, 'collection', weight, (await jf.descendants(sel.itemId)).map(toEngineItem));
+    }
+  }
+
+  const out: Group[] = [];
+  for (const g of groups.values()) {
+    let items = g.items.filter((i) => i.runtimeMs > 0);
+    if (!cfg.includeSpecials) items = items.filter((i) => !(i.type === 'Episode' && i.season === 0));
+    if (g.kind === 'show') items.sort(byEpisode);
+    if (items.length) out.push({ ...g, items });
+  }
+  return out;
+}
+
+export interface Ad extends EngineItem {
+  tags: string[];
+}
+
+export async function loadAds(jf: Jellyfin, adsLibraryId: string | null): Promise<Ad[]> {
+  if (!adsLibraryId) return [];
+  const items = await jf.descendants(adsLibraryId, { fields: 'Tags' });
+  return items.map((i) => ({ ...toEngineItem(i), tags: i.Tags ?? [] })).filter((a) => a.runtimeMs > 0);
+}
+
+/** Ads carrying any of the channel's categories (Jellyfin tags), case-insensitive. */
+export function adsFor(ads: Ad[], categories: string[]): EngineItem[] {
+  const want = new Set(categories.map((c) => c.toLowerCase()));
+  return ads.filter((a) => a.tags.some((t) => want.has(t.toLowerCase())));
+}

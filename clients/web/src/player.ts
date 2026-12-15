@@ -323,6 +323,14 @@ export class ChannelPlayer {
         i.src = img;
         this.cue.append(i);
       }
+      // Just above the channel logo, lined up with its outer edge.
+      const w = s.watermark;
+      const side = w.corner.endsWith('l') ? 'left' : 'right';
+      const st = this.cue.style;
+      st.left = st.right = st.top = st.bottom = '';
+      st[side] = '4%';
+      if (w.corner.startsWith('t')) st.top = '1.5%';
+      else st.bottom = `${5 + w.size + 1}%`;
       this.window(this.cue, item.end - s.cue.secondsBeforeEnd * 1000, item.end);
     }
   }

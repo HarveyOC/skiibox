@@ -91,7 +91,7 @@ async function showLive(s: Session) {
   channels.sort((a, b) => a.number - b.number);
   const themeFor = (c: ChannelSummary | undefined): Theme => {
     const byId = (id: string | null | undefined) => themes.themes.find((t) => t.id === id);
-    return byId(prefs.themeId) ?? byId(c?.screen.themeId) ?? byId(themes.defaultThemeId) ?? themes.themes[0];
+    return byId(prefs.themeId) ?? byId(themes.defaultThemeId) ?? themes.themes[0];
   };
   applyTheme(themeFor(undefined));
   if (!channels.length) {
@@ -356,7 +356,7 @@ async function showLive(s: Session) {
   const rows: Row[] = [
     {
       label: 'Theme',
-      value: () => themes.themes.find((t) => t.id === prefs.themeId)?.name ?? 'Channel default',
+      value: () => themes.themes.find((t) => t.id === prefs.themeId)?.name ?? 'Default',
       change: (dir) => {
         const i = themeIds.indexOf(prefs.themeId);
         prefs = { ...prefs, themeId: themeIds[(i + dir + themeIds.length) % themeIds.length] };

@@ -51,7 +51,6 @@ export const DEFAULT_SCREEN: ScreenSettings = {
   overlayBumper: { enabled: false, secondsBeforeEnd: 120, showFor: 15 },
   cue: { enabled: false, secondsBeforeEnd: 10, style: 'ticker' },
   offline: { message: "We'll be back at {time}", background: 'random', textColour: '#ffffff' },
-  themeId: null,
 };
 
 /** Fills colours added since a designer theme was saved, from its layout's preset. */

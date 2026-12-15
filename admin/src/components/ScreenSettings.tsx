@@ -1,6 +1,4 @@
-import { useEffect, useState } from 'react';
-import type { Channel, ScreenSettings as Screen, ThemeList } from '@skiibox/shared';
-import { api } from '../api';
+import type { Channel, ScreenSettings as Screen } from '@skiibox/shared';
 import { NumberInput } from './NumberInput';
 
 export const DEFAULT_SCREEN: Screen = {
@@ -8,7 +6,6 @@ export const DEFAULT_SCREEN: Screen = {
   overlayBumper: { enabled: false, secondsBeforeEnd: 120, showFor: 15 },
   cue: { enabled: false, secondsBeforeEnd: 10, style: 'ticker' },
   offline: { message: "We'll be back at {time}", background: 'random', textColour: '#ffffff' },
-  themeId: null,
 };
 
 type Upload = (slot: string, file?: File) => void;
@@ -22,8 +19,6 @@ export function ScreenSettings({ value, onChange, channel, upload, remove, busy 
   remove: (slot: string) => void;
   busy: boolean;
 }) {
-  const [themes, setThemes] = useState<ThemeList | null>(null);
-  useEffect(() => void api<ThemeList>('GET', '/api/themes').then(setThemes).catch(() => {}), []);
   const set = <K extends keyof Screen>(k: K, p: Partial<Screen[K]>) => onChange({ ...value, [k]: { ...(value[k] as object), ...p } });
   const { watermark: w, overlayBumper: o, cue: c, offline: off } = value;
 
@@ -48,17 +43,6 @@ export function ScreenSettings({ value, onChange, channel, upload, remove, busy 
   return (
     <div className="panel" style={{ display: 'grid', gap: '1.25rem' }}>
       <div className="grid">
-        <label>
-          Theme
-          <select value={value.themeId ?? ''} onChange={(e) => onChange({ ...value, themeId: e.target.value || null })}>
-            <option value="">Default</option>
-            {themes?.themes.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.name}
-              </option>
-            ))}
-          </select>
-        </label>
         <label>
           Logo corner
           <select value={w.corner} onChange={(e) => set('watermark', { corner: e.target.value as Screen['watermark']['corner'] })}>

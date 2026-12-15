@@ -185,8 +185,6 @@ export interface ScreenSettings {
   cue: { enabled: boolean; secondsBeforeEnd: number; style: 'ticker' | 'image' };
   /** Off-air screen. "{time}" in the message becomes the time the channel returns. */
   offline: { message: string; background: 'random' | string; textColour: string };
-  /** Theme for this channel, or null to use the default. */
-  themeId: string | null;
 }
 
 export interface Theme {
@@ -301,7 +299,7 @@ export interface LibraryItem {
 
 /** A viewer's own settings, saved against their Jellyfin user. */
 export interface UserPrefs {
-  /** Overrides the channel and default theme. */
+  /** The viewer's theme, or null to use the default set in the admin. */
   themeId: string | null;
   watermark: boolean;
   cueMarks: boolean;

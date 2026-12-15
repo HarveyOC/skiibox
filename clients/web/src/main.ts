@@ -54,7 +54,7 @@ async function showChannels(s: Session) {
         b.append(h('span', {}, c.name));
         b.onclick = () => {
           const byId = (id: string | null) => themes.themes.find((x) => x.id === id);
-          applyTheme(byId(prefs.themeId) ?? byId(c.screen.themeId) ?? byId(themes.defaultThemeId) ?? themes.themes[0]);
+          applyTheme(byId(prefs.themeId) ?? byId(themes.defaultThemeId) ?? themes.themes[0]);
           watch(s, cfg.jellyfinUrl, c, prefs);
         };
         return b;
@@ -76,7 +76,7 @@ function renderPrefs(panel: HTMLElement, prefs: UserPrefs, themes: ThemeList) {
     };
     return h('label', {}, box, ' ', text);
   };
-  const theme = h('select', {}, h('option', { value: '' }, 'Channel default'), ...themes.themes.map((t) => h('option', { value: t.id, selected: t.id === prefs.themeId }, t.name)));
+  const theme = h('select', {}, h('option', { value: '' }, 'Default'), ...themes.themes.map((t) => h('option', { value: t.id, selected: t.id === prefs.themeId }, t.name)));
   theme.onchange = () => {
     prefs.themeId = theme.value || null;
     save();

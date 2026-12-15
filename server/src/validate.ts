@@ -202,7 +202,6 @@ function screen(v: any): ScreenSettings {
       background: off.background === undefined || off.background === 'random' ? 'random' : colour(off.background, '', 'screen.offline.background'),
       textColour: colour(off.textColour, d.offline.textColour, 'screen.offline.textColour'),
     },
-    themeId: v?.themeId ? String(v.themeId) : null,
   };
 }
 

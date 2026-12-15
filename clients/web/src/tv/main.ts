@@ -84,7 +84,14 @@ async function showLive(s: Session) {
   }
 
   const get = <T,>(p: string) => api<T>('GET', p);
-  const player = new ChannelPlayer({ api: get, jellyfinUrl: cfg.jellyfinUrl, token: s.token, userId: s.user.id });
+  const player = new ChannelPlayer({
+    api: get,
+    jellyfinUrl: cfg.jellyfinUrl,
+    token: s.token,
+    userId: s.user.id,
+    // The Fire TV app plays through Android's WebView, which can't direct-play as much as webOS.
+    transcodeFallback: /skiibox-firetv/.test(navigator.userAgent),
+  });
   const banner = h('div', { className: 'banner', hidden: true });
   const digits = h('div', { className: 'digits', hidden: true });
   const toast = h('div', { className: 'toast', hidden: true });

@@ -9,7 +9,7 @@ export interface PlayerOptions {
   jellyfinUrl: string;
   token: string;
   userId: string;
-  /** Ask Jellyfin for an HLS transcode when a file won't direct-play (web only; TV clients stay direct play). */
+  /** Ask Jellyfin for an HLS transcode when a file won't direct-play (web player and Fire TV; webOS stays direct play). */
   transcodeFallback?: boolean;
 }
 

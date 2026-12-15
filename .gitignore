@@ -4,3 +4,7 @@ data/
 *.log
 .env
 *.ipk
+*.apk
+*.keystore
+*.idsig
+clients/firetv/build/

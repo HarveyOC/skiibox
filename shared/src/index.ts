@@ -276,3 +276,16 @@ export interface LibraryItem {
   episode?: number;
   runtimeMs?: number;
 }
+
+/** A viewer's own settings, saved against their Jellyfin user. */
+export interface UserPrefs {
+  /** Overrides the channel and default theme. */
+  themeId: string | null;
+  watermark: boolean;
+  cueMarks: boolean;
+  pauseIcon: boolean;
+  /** Jump over ads (and the filler between them), running ahead of the schedule until changing channel. */
+  skipAds: boolean;
+  /** Jump over "coming up next" bumpers. */
+  skipBumpers: boolean;
+}

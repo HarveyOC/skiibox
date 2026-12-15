@@ -285,4 +285,11 @@ describe('channels and schedule', () => {
     expect(np.item.start).toBeLessThanOrEqual(later);
     expect(np.item.end).toBeGreaterThan(later);
   });
+
+  it('keeps each viewer\'s own settings', async () => {
+    expect((await req('GET', '/api/me/prefs', viewerToken)).json()).toMatchObject({ skipAds: false, watermark: true });
+    await req('PUT', '/api/me/prefs', viewerToken, { skipAds: true, watermark: false, themeId: 'classic' });
+    expect((await req('GET', '/api/me/prefs', viewerToken)).json()).toMatchObject({ skipAds: true, watermark: false, themeId: 'classic' });
+    expect((await req('GET', '/api/me/prefs', adminToken)).json().skipAds).toBe(false);
+  });
 });

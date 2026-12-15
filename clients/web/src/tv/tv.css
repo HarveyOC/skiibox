@@ -71,3 +71,10 @@ body { font-family: var(--font); color: var(--text); }
 .theme-classic.guide-open .player .card h2 { font-size: 1.4rem; margin-bottom: 0.3rem; }
 .theme-classic.guide-open .player .card p { font-size: 1rem; }
 .theme-classic.guide-open .player .card img { max-height: 8vh; margin-bottom: 0.3rem; }
+
+.settings { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(0, 0, 0, 0.6); }
+.settings-box { width: 46vw; padding: 2rem 2.5rem; background: var(--panel-alt); border-radius: calc(var(--radius) * 2.5); }
+.settings-box h2 { margin: 0 0 1.2rem; font-size: 2rem; }
+.settings-box p { color: var(--muted); font-size: 1.1rem; margin: 1.2rem 0 0; }
+.settings-row { display: flex; justify-content: space-between; padding: 0.7rem 1.2rem; margin-bottom: 0.3rem; border-radius: var(--radius); background: var(--panel); font-size: 1.4rem; }
+.settings-row.focus { background: var(--focus); color: var(--focus-text); }

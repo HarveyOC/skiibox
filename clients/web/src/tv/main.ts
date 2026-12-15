@@ -1,6 +1,6 @@
 // TV interface (webOS first): full-screen live channel, remote-key navigation, guide.
 // Served by skiibox at /watch/tv.html and loaded by the webOS launcher app.
-import type { ChannelSummary, NowPlaying, ScheduleItem, Theme, ThemeList } from '@skiibox/shared';
+import type { ChannelSummary, NowPlaying, ScheduleItem, Theme, ThemeList, UserPrefs } from '@skiibox/shared';
 import { api, login, session, signOut, type Session } from '../api';
 import { ChannelPlayer, label } from '../player';
 import { applyTheme } from '../theme';
@@ -21,7 +21,7 @@ document.addEventListener('keydown', (e) => {
   if (!k || !keyHandler) return;
   // Leave typing keys alone in text fields.
   const typing = document.activeElement instanceof HTMLInputElement;
-  if (typing && (k.key === 'digit' || (k.key === 'back' && e.keyCode === 8) || k.key === 'guide' || k.key === 'left' || k.key === 'right')) return;
+  if (typing && !(k.key === 'up' || k.key === 'down' || k.key === 'ok' || (k.key === 'back' && e.keyCode !== 8))) return;
   e.preventDefault();
   keyHandler(k.key, k.digit);
 });
@@ -70,11 +70,13 @@ async function showLive(s: Session) {
   let channels: ChannelSummary[];
   let cfg: { jellyfinUrl: string };
   let themes: ThemeList;
+  let prefs: UserPrefs;
   try {
-    [channels, cfg, themes] = await Promise.all([
+    [channels, cfg, themes, prefs] = await Promise.all([
       api<ChannelSummary[]>('GET', '/api/channels'),
       api<{ jellyfinUrl: string }>('GET', '/api/client-config', undefined, false),
       api<ThemeList>('GET', '/api/themes'),
+      api<UserPrefs>('GET', '/api/me/prefs'),
     ]);
   } catch (ex) {
     root.replaceChildren(h('div', { className: 'guide-msg' }, (ex as Error).message, h('br'), 'Press OK to retry.'));
@@ -84,7 +86,7 @@ async function showLive(s: Session) {
   channels.sort((a, b) => a.number - b.number);
   const themeFor = (c: ChannelSummary | undefined): Theme => {
     const byId = (id: string | null | undefined) => themes.themes.find((t) => t.id === id);
-    return byId(c?.screen.themeId) ?? byId(themes.defaultThemeId) ?? themes.themes[0];
+    return byId(prefs.themeId) ?? byId(c?.screen.themeId) ?? byId(themes.defaultThemeId) ?? themes.themes[0];
   };
   applyTheme(themeFor(undefined));
   if (!channels.length) {
@@ -101,6 +103,7 @@ async function showLive(s: Session) {
     userId: s.user.id,
     transcodeFallback: true,
   });
+  player.setPrefs(prefs);
   const banner = h('div', { className: 'banner', hidden: true });
   const digits = h('div', { className: 'digits', hidden: true });
   const toast = h('div', { className: 'toast', hidden: true });
@@ -110,7 +113,8 @@ async function showLive(s: Session) {
   });
   guide.close();
   const dialog = h('div', { className: 'dialog', hidden: true });
-  root.replaceChildren(player.el, banner, digits, toast, guide.el, dialog);
+  const settings = h('div', { className: 'settings', hidden: true });
+  root.replaceChildren(player.el, banner, digits, toast, guide.el, dialog, settings);
 
   let idx = Math.max(0, channels.findIndex((c) => c.id === localStorage.getItem(LAST_CHANNEL)));
   let tuneTimer = 0;
@@ -190,6 +194,13 @@ async function showLive(s: Session) {
   let choice = 0;
   const options: [string, () => void][] = [
     ['Cancel', () => (dialog.hidden = true)],
+    [
+      'Settings',
+      () => {
+        dialog.hidden = true;
+        openSettings();
+      },
+    ],
     ['Exit', exitApp],
     [
       'Sign out',
@@ -205,7 +216,63 @@ async function showLive(s: Session) {
     );
   }
 
+  // ---- Viewer settings ----
+  type Row = { label: string; value: () => string; change: (dir: number) => void };
+  const flag = (label: string, k: 'watermark' | 'cueMarks' | 'pauseIcon' | 'skipAds' | 'skipBumpers'): Row => ({
+    label,
+    value: () => (prefs[k] ? 'On' : 'Off'),
+    change: () => (prefs = { ...prefs, [k]: !prefs[k] }),
+  });
+  const themeIds = [null, ...themes.themes.map((t) => t.id)];
+  const rows: Row[] = [
+    {
+      label: 'Theme',
+      value: () => themes.themes.find((t) => t.id === prefs.themeId)?.name ?? 'Channel default',
+      change: (dir) => {
+        const i = themeIds.indexOf(prefs.themeId);
+        prefs = { ...prefs, themeId: themeIds[(i + dir + themeIds.length) % themeIds.length] };
+      },
+    },
+    flag('Channel logo', 'watermark'),
+    flag('Cue marks', 'cueMarks'),
+    flag('Pause icon', 'pauseIcon'),
+    flag('Skip ads', 'skipAds'),
+    flag('Skip "coming up next"', 'skipBumpers'),
+  ];
+  let row = 0;
+  function renderSettings() {
+    settings.replaceChildren(
+      h(
+        'div',
+        { className: 'settings-box' },
+        h('h2', {}, `Settings for ${s.user.name}`),
+        ...rows.map((r, i) => h('div', { className: 'settings-row' + (i === row ? ' focus' : '') }, h('span', {}, r.label), h('strong', {}, `‹ ${r.value()} ›`))),
+        h('p', {}, 'Skipping puts you ahead of the channel until you change channel.'),
+      ),
+    );
+  }
+  function openSettings() {
+    row = 0;
+    renderSettings();
+    settings.hidden = false;
+  }
+  function settingsKey(key: Key) {
+    if (key === 'up') row = Math.max(0, row - 1);
+    else if (key === 'down') row = Math.min(rows.length - 1, row + 1);
+    else if (key === 'ok' || key === 'right' || key === 'left') {
+      rows[row].change(key === 'left' ? -1 : 1);
+      player.setPrefs(prefs);
+      applyTheme(themeFor(channels[idx]));
+      void api('PUT', '/api/me/prefs', prefs).catch(() => flash("Couldn't save settings"));
+    } else if (key === 'back') {
+      settings.hidden = true;
+      return;
+    }
+    renderSettings();
+  }
+
   keyHandler = (key, d) => {
+    if (!settings.hidden) return settingsKey(key);
     if (!dialog.hidden) {
       if (key === 'left') choice = Math.max(0, choice - 1);
       else if (key === 'right') choice = Math.min(options.length - 1, choice + 1);

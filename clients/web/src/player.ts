@@ -1,7 +1,7 @@
 // Channel player: plays a skiibox channel's timeline in a <video>, in step with the wall clock,
 // and draws the on-screen extras (watermark, next strip, cue mark, bumper, offline screen, pause icon).
 // DOM-only (no framework) so the TV clients can reuse it.
-import type { ChannelSummary, NowPlaying, ScheduleItem, ScheduleKind } from '@skiibox/shared';
+import type { ChannelSummary, NowPlaying, ScheduleItem, ScheduleKind, UserPrefs } from '@skiibox/shared';
 import type Hls from 'hls.js';
 import { Radio } from './radio';
 
@@ -78,6 +78,33 @@ export class ChannelPlayer {
   private transcodeSession: string | null = null;
   private generation = 0;
   prefs: ViewerPrefs = { watermark: true, cueMarks: true, pauseIcon: true, skip: [] };
+  /** Whether this viewer may see a Jellyfin item (parental limits), by id. */
+  private visible = new Map<string, boolean>();
+
+  /** Applies a viewer's saved settings. */
+  setPrefs(u: UserPrefs) {
+    const skip: ScheduleKind[] = [];
+    if (u.skipAds) skip.push('ad', 'standby');
+    if (u.skipBumpers) skip.push('bumper');
+    this.prefs = { watermark: u.watermark, cueMarks: u.cueMarks, pauseIcon: u.pauseIcon, skip };
+  }
+
+  /** Jellyfin hides items over a user's parental rating; those are skipped for them. */
+  private async canSee(id: string): Promise<boolean> {
+    const known = this.visible.get(id);
+    if (known !== undefined) return known;
+    try {
+      const res = await fetch(`${this.opts.jellyfinUrl}/Items?Ids=${id}&userId=${this.opts.userId}&Limit=1`, {
+        headers: { Authorization: this.authHeader() },
+      });
+      if (!res.ok) return true;
+      const ok = ((await res.json()) as { Items: unknown[] }).Items.length > 0;
+      this.visible.set(id, ok);
+      return ok;
+    } catch {
+      return true;
+    }
+  }
 
   constructor(private opts: PlayerOptions) {
     this.el = document.createElement('div');
@@ -172,7 +199,7 @@ export class ChannelPlayer {
   }
 
   /** Asks the server what's on at this viewer's point and plays it. Called on tune and at the end of every item. */
-  private async refresh() {
+  private async refresh(skips = 0) {
     const gen = ++this.generation;
     clearTimeout(this.timer);
     this.clearOverlays();
@@ -189,10 +216,17 @@ export class ChannelPlayer {
     }
     if (gen !== this.generation) return;
     const item = np.item;
-    // Skipping: jump to the end of this break item and run ahead of the schedule.
-    if (item && this.prefs.skip.includes(item.kind)) {
+    // Skipping: jump to the end of this item and run ahead of the schedule.
+    const hidden = item?.jellyfinId && (item.kind === 'programme' || item.kind === 'ad') && !(await this.canSee(item.jellyfinId));
+    if (gen !== this.generation) return;
+    if (item && (hidden || this.prefs.skip.includes(item.kind))) {
+      if (skips >= 50) {
+        this.showCard(ch_name(this.channel), ['Nothing you can watch here right now']);
+        this.timer = window.setTimeout(() => this.refresh(), 60_000);
+        return;
+      }
       this.lagMs -= item.end - this.now();
-      return void this.refresh();
+      return void this.refresh(skips + 1);
     }
     this.play(np);
   }
@@ -451,6 +485,8 @@ export class ChannelPlayer {
     this.card.replaceChildren(...parts);
   }
 }
+
+const ch_name = (c: ChannelSummary | null) => c?.name ?? '';
 
 function tag(name: string, text: string) {
   const e = document.createElement(name);

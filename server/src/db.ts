@@ -2,7 +2,7 @@ import Database from 'better-sqlite3';
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import type { AssetSlot, Channel, ChannelSummary, ChannelConfig, Ident, ScheduleItem, ScheduleKind, Settings } from '@skiibox/shared';
+import type { AssetSlot, Channel, ChannelSummary, UserPrefs, ChannelConfig, Ident, ScheduleItem, ScheduleKind, Settings } from '@skiibox/shared';
 import type { BuildState } from './engine/types.js';
 import { DEFAULT_SCREEN } from './themes.js';
 
@@ -55,6 +55,15 @@ const CHANNEL_DEFAULTS: Partial<ChannelConfig> = {
   screen: DEFAULT_SCREEN,
 };
 
+export const DEFAULT_PREFS: UserPrefs = {
+  themeId: null,
+  watermark: true,
+  cueMarks: true,
+  pauseIcon: true,
+  skipAds: false,
+  skipBumpers: false,
+};
+
 const DEFAULT_SETTINGS: Settings = { adsLibraryId: null, buildDays: 7, defaultThemeId: 'modern', themes: [] };
 
 export class Store {
@@ -89,6 +98,7 @@ export class Store {
         state TEXT
       );
       CREATE INDEX IF NOT EXISTS schedule_channel_start ON schedule(channel_id, start);
+      CREATE TABLE IF NOT EXISTS user_prefs (user_id TEXT PRIMARY KEY, prefs TEXT NOT NULL);
     `);
     const cols = (this.db.prepare('PRAGMA table_info(channels)').all() as { name: string }[]).map((c) => c.name);
     if (!cols.includes('assets')) this.db.exec("ALTER TABLE channels ADD COLUMN assets TEXT NOT NULL DEFAULT '{}'");
@@ -109,6 +119,19 @@ export class Store {
     this.db.transaction(() => {
       for (const [k, v] of Object.entries(s)) stmt.run(k, JSON.stringify(v));
     })();
+  }
+
+  // ---- Viewers ----
+
+  getPrefs(userId: string): UserPrefs {
+    const r = this.db.prepare('SELECT prefs FROM user_prefs WHERE user_id = ?').get(userId) as { prefs: string } | undefined;
+    return { ...DEFAULT_PREFS, ...(r ? JSON.parse(r.prefs) : {}) };
+  }
+
+  savePrefs(userId: string, prefs: UserPrefs) {
+    this.db
+      .prepare('INSERT INTO user_prefs (user_id, prefs) VALUES (?, ?) ON CONFLICT(user_id) DO UPDATE SET prefs = excluded.prefs')
+      .run(userId, JSON.stringify(prefs));
   }
 
   // ---- Channels ----

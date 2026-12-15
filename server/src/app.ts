@@ -84,6 +84,13 @@ export async function buildApp(config: Config, opts: FastifyServerOptions & { no
 
     api.get('/api/auth/me', async (req) => req.user);
 
+    api.get('/api/me/prefs', async (req) => store.getPrefs(req.user.id));
+    api.put('/api/me/prefs', async (req) => {
+      const p = validate.prefs(req.body);
+      store.savePrefs(req.user.id, p);
+      return p;
+    });
+
     api.get('/api/themes', async (): Promise<ThemeList> => {
       const s = store.getSettings();
       return { defaultThemeId: s.defaultThemeId, themes: [...PRESET_THEMES, ...s.themes] };

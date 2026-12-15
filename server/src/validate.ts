@@ -12,6 +12,7 @@ import type {
   ScreenSettings,
   Settings,
   Theme,
+  UserPrefs,
   SortMode,
   TimeSlot,
 } from '@skiibox/shared';
@@ -275,5 +276,18 @@ export function settings(body: any): Settings {
     buildDays: oneOf(body.buildDays, [7, 14, 30] as const as (7 | 14 | 30)[], 7, 'buildDays'),
     defaultThemeId: body.defaultThemeId ? String(body.defaultThemeId) : 'modern',
     themes: list(body.themes, 'themes').map(theme),
+  };
+}
+
+export function prefs(body: any): UserPrefs {
+  if (!body || typeof body !== 'object') throw new ValidationError('Expected a JSON body');
+  const flag = (k: string, d: boolean) => (body[k] === undefined ? d : !!body[k]);
+  return {
+    themeId: body.themeId ? String(body.themeId) : null,
+    watermark: flag('watermark', true),
+    cueMarks: flag('cueMarks', true),
+    pauseIcon: flag('pauseIcon', true),
+    skipAds: flag('skipAds', false),
+    skipBumpers: flag('skipBumpers', false),
   };
 }

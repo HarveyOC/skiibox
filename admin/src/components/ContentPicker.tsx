@@ -85,59 +85,61 @@ export function ContentPicker({ value, onChange, options = false }: Props) {
       <div className="panel">
         <strong>Selected ({value.length})</strong>
         {value.length === 0 && <p className="muted">Tick shows, seasons, episodes, movies, collections or playlists.</p>}
-        <table>
-          <tbody>
-            {value.map((v) => (
-              <Fragment key={v.itemId}>
-                <tr>
-                  <td>
-                    {v.seriesName && v.type !== 'Series' ? `${v.seriesName} · ` : ''}
-                    {v.name}
-                    <div className="muted" style={{ fontSize: '0.8rem' }}>
-                      {label(v.type)}
-                      {v.hours ? ` · ${hhmm(v.hours.start)}–${hhmm(v.hours.end)}` : ''}
-                      {v.seasonal ? ` · seasonal ${v.seasonal.from} to ${v.seasonal.to}` : ''}
-                    </div>
-                  </td>
-                  {options && (
-                    <td style={{ width: '7rem' }}>
-                      <div className="muted" style={{ fontSize: '0.75rem' }}>
-                        Weight
+        <div className="selected-list">
+          <table>
+            <tbody>
+              {value.map((v) => (
+                <Fragment key={v.itemId}>
+                  <tr>
+                    <td>
+                      {v.seriesName && v.type !== 'Series' ? `${v.seriesName} · ` : ''}
+                      {v.name}
+                      <div className="muted" style={{ fontSize: '0.8rem' }}>
+                        {label(v.type)}
+                        {v.hours ? ` · ${hhmm(v.hours.start)}–${hhmm(v.hours.end)}` : ''}
+                        {v.seasonal ? ` · seasonal ${v.seasonal.from} to ${v.seasonal.to}` : ''}
                       </div>
-                      <NumberInput
-                        min={1}
-                        max={100}
-                        title="How often this is picked compared with the others (1–100). Round robin ignores it."
-                        value={v.weight}
-                        onChange={(w) => patch(v.itemId, { weight: w })}
-                        style={{ width: '5rem' }}
-                      />
                     </td>
-                  )}
-                  {options && (
+                    {options && (
+                      <td style={{ width: '7rem' }}>
+                        <div className="muted" style={{ fontSize: '0.75rem' }}>
+                          Weight
+                        </div>
+                        <NumberInput
+                          min={1}
+                          max={100}
+                          title="How often this is picked compared with the others (1–100). Round robin ignores it."
+                          value={v.weight}
+                          onChange={(w) => patch(v.itemId, { weight: w })}
+                          style={{ width: '5rem' }}
+                        />
+                      </td>
+                    )}
+                    {options && (
+                      <td style={{ width: '2rem' }}>
+                        <button className="link" title="Hours and seasons" onClick={() => setOpen(open === v.itemId ? null : v.itemId)}>
+                          ⚙
+                        </button>
+                      </td>
+                    )}
                     <td style={{ width: '2rem' }}>
-                      <button className="link" title="Hours and seasons" onClick={() => setOpen(open === v.itemId ? null : v.itemId)}>
-                        ⚙
+                      <button className="link" onClick={() => onChange(value.filter((x) => x.itemId !== v.itemId))}>
+                        ✕
                       </button>
                     </td>
-                  )}
-                  <td style={{ width: '2rem' }}>
-                    <button className="link" onClick={() => onChange(value.filter((x) => x.itemId !== v.itemId))}>
-                      ✕
-                    </button>
-                  </td>
-                </tr>
-                {options && open === v.itemId && (
-                  <tr>
-                    <td colSpan={4}>
-                      <ItemOptions value={v} onChange={(p) => patch(v.itemId, p)} />
-                    </td>
                   </tr>
-                )}
-              </Fragment>
-            ))}
-          </tbody>
-        </table>
+                  {options && open === v.itemId && (
+                    <tr>
+                      <td colSpan={4}>
+                        <ItemOptions value={v} onChange={(p) => patch(v.itemId, p)} />
+                      </td>
+                    </tr>
+                  )}
+                </Fragment>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </div>
     </div>
   );

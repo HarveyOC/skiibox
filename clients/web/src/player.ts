@@ -28,6 +28,9 @@ const DEVICE_ID = 'skiibox-web-' + Math.random().toString(36).slice(2);
 const BREAK_KINDS = new Set<ScheduleKind>(['ad', 'ident', 'bumper', 'standby']);
 
 /** Profile used only when the browser can't direct-play a file: Jellyfin sends H.264/AAC over HLS. */
+/** Audio codecs TV browsers decode themselves. Anything else plays silently, so it's transcoded instead. */
+const BROWSER_AUDIO = new Set(['aac', 'mp3', 'mp2', 'ac3', 'eac3', 'opus', 'vorbis', 'flac']);
+
 const TRANSCODE_PROFILE = {
   MaxStreamingBitrate: 40_000_000,
   DirectPlayProfiles: [],
@@ -80,6 +83,8 @@ export class ChannelPlayer {
   prefs: ViewerPrefs = { watermark: true, cueMarks: true, pauseIcon: true, skip: [] };
   /** Whether this viewer may see a Jellyfin item (parental limits), by id. */
   private visible = new Map<string, boolean>();
+  /** Items whose main audio track the TV's browser can't decode (DTS, TrueHD…): played as a transcode. */
+  private badAudio = new Set<string>();
 
   /** Applies a viewer's saved settings. */
   setPrefs(u: UserPrefs) {
@@ -94,12 +99,16 @@ export class ChannelPlayer {
     const known = this.visible.get(id);
     if (known !== undefined) return known;
     try {
-      const res = await fetch(`${this.opts.jellyfinUrl}/Items?Ids=${id}&userId=${this.opts.userId}&Limit=1`, {
+      const res = await fetch(`${this.opts.jellyfinUrl}/Items?Ids=${id}&userId=${this.opts.userId}&Fields=MediaStreams&Limit=1`, {
         headers: { Authorization: this.authHeader() },
       });
       if (!res.ok) return true;
-      const ok = ((await res.json()) as { Items: unknown[] }).Items.length > 0;
+      const items = ((await res.json()) as { Items: { MediaStreams?: { Type: string; Codec?: string; IsDefault?: boolean }[] }[] }).Items;
+      const ok = items.length > 0;
       this.visible.set(id, ok);
+      const audio = items[0]?.MediaStreams?.filter((s) => s.Type === 'Audio') ?? [];
+      const main = audio.find((s) => s.IsDefault) ?? audio[0];
+      if (main?.Codec && !BROWSER_AUDIO.has(main.Codec.toLowerCase())) this.badAudio.add(id);
       return ok;
     } catch {
       return true;
@@ -262,6 +271,14 @@ export class ChannelPlayer {
         }
       // falls through
       case 'ad': {
+        if (this.opts.transcodeFallback && this.badAudio.has(item.jellyfinId!)) {
+          // The picture would play without sound: have Jellyfin convert just the audio.
+          this.clearVideo();
+          this.card.hidden = true;
+          this.video.hidden = false;
+          void this.fallback(true);
+          break;
+        }
         const url = `${this.opts.jellyfinUrl}/Videos/${item.jellyfinId}/stream?static=true&api_key=${this.opts.token}`;
         this.playUrl(url, offsetMs);
         break;
@@ -396,7 +413,7 @@ export class ChannelPlayer {
   }
 
   /** The browser couldn't play the file: ask Jellyfin for an HLS transcode, starting at the right point. */
-  private async fallback() {
+  private async fallback(audioOnly = false) {
     const item = this.item;
     const gen = this.generation;
     if (!item || this.hls || this.video.hidden) return;
@@ -410,7 +427,8 @@ export class ChannelPlayer {
           body: JSON.stringify({
             DeviceProfile: TRANSCODE_PROFILE,
             EnableDirectPlay: false,
-            EnableDirectStream: false,
+            // Audio-only problems keep the original video and convert just the sound.
+            EnableDirectStream: audioOnly,
             AutoOpenLiveStream: false,
             MaxStreamingBitrate: TRANSCODE_PROFILE.MaxStreamingBitrate,
           }),

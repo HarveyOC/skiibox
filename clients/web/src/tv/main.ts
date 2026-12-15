@@ -431,10 +431,11 @@ async function showLive(s: Session) {
       return;
     }
     switch (key) {
-      case 'up':
+      // Down and CH+ go to the next number, as in the guide list; Up and CH- go back.
+      case 'down':
       case 'chup':
         return tune(idx + 1);
-      case 'down':
+      case 'up':
       case 'chdown':
         return tune(idx - 1);
       case 'ok':

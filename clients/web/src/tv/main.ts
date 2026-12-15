@@ -7,7 +7,11 @@ import { applyTheme } from '../theme';
 import { Guide } from './guide';
 import { keyOf, type Key } from './keys';
 import { PhoneRemote } from './remote';
+import { icon } from './icons';
 import { h, longClock, shortClock } from './util';
+import '@fontsource-variable/space-grotesk';
+import '@fontsource/jetbrains-mono/500.css';
+import '@fontsource/jetbrains-mono/700.css';
 import '../style.css';
 import './tv.css';
 
@@ -105,6 +109,7 @@ async function showLive(s: Session) {
     transcodeFallback: true,
   });
   player.setPrefs(prefs);
+  document.body.classList.toggle('reduce-motion', prefs.reduceMotion);
   const banner = h('div', { className: 'banner', hidden: true });
   const digits = h('div', { className: 'digits', hidden: true });
   const toast = h('div', { className: 'toast', hidden: true });
@@ -127,6 +132,7 @@ async function showLive(s: Session) {
     toggleFavourite: (id) => {
       toggleFavourite(id);
     },
+    reduceMotion: () => prefs.reduceMotion,
   });
   guide.close();
   const dialog = h('div', { className: 'dialog', hidden: true });
@@ -164,7 +170,56 @@ async function showLive(s: Session) {
   let bannerPos = 0;
   let bannerChannel: ChannelSummary | null = null;
 
+  // Modern banner: glass card with the show's artwork, a progress bar and what's next.
+  const bannerArt = h('img', { className: 'mb-art', alt: '' });
+  bannerArt.onload = () => bannerArt.classList.add('on');
+  bannerArt.onerror = () => bannerArt.classList.remove('on');
+  function renderModernBanner() {
+    const c = bannerChannel!;
+    const now = Date.now();
+    const list = bannerNow !== null && bannerPos === 0 ? [null, ...bannerProgs] : bannerProgs.slice(bannerPos - (bannerNow !== null ? 1 : 0));
+    const [cur, next] = list;
+    const art = cur?.jellyfinId ? `/api/art/${encodeURIComponent(cur.jellyfinId)}/backdrop` : '';
+    if (bannerArt.dataset.src !== art) {
+      bannerArt.dataset.src = art;
+      bannerArt.classList.remove('on');
+      if (art) bannerArt.src = art;
+    }
+    const live = !cur || (cur.start <= now && bannerPos === 0);
+    const head = h('div', { className: 'mb-ch' }, h('span', { className: 'mb-num' }, String(c.number)), h('span', {}, c.name));
+    if (c.logoUrl) head.prepend(h('img', { src: c.logoUrl, alt: '' }));
+    if (prefs.favourites.includes(c.id)) head.append(icon('starSolid', 'mb-fav'));
+    const main = h(
+      'div',
+      { className: 'mb-main' },
+      h('div', { className: 'mb-top' }, head, h('span', { className: 'mb-clock' }, longClock(now))),
+      h(
+        'div',
+        { className: 'mb-now' },
+        h('span', { className: 'mg-chip' + (live ? ' live' : '') }, live ? 'Now' : shortClock(cur!.start)),
+        h('span', { className: 'mb-title' }, cur ? label(cur) : bannerNow ?? 'Nothing scheduled'),
+      ),
+    );
+    if (cur && live) {
+      const pct = Math.max(0, Math.min(100, ((now - cur.start) / (cur.end - cur.start)) * 100));
+      const bar = h('div', { className: 'mg-progress' }, h('i', { style: `width:${pct}%` }));
+      main.append(h('div', { className: 'mb-times' }, h('span', {}, shortClock(cur.start)), bar, h('span', {}, shortClock(cur.end))));
+    }
+    if (next) main.append(h('div', { className: 'mb-next' }, h('span', { className: 'mb-label' }, `Next ${shortClock(next.start)}`), label(next)));
+    main.append(
+      h(
+        'div',
+        { className: 'banner-keys' },
+        h('span', {}, icon('navLeft'), icon('navRight'), 'Later'),
+        h('span', {}, h('i', { className: 'key blue' }), 'Favourite'),
+        h('span', {}, h('b', { className: 'okkey' }, 'OK'), 'Guide'),
+      ),
+    );
+    banner.replaceChildren(h('div', { className: 'mb-artbox' }, bannerArt, icon('tv', 'mb-ph')), main);
+  }
+
   function renderBanner() {
+    if (!document.body.classList.contains('theme-classic')) return renderModernBanner();
     const c = bannerChannel!;
     const head = h('div', { className: 'banner-ch' }, h('span', { className: 'num' }, String(c.number)), h('span', {}, c.name));
     if (c.logoUrl) head.prepend(h('img', { src: c.logoUrl, alt: '' }));
@@ -289,7 +344,7 @@ async function showLive(s: Session) {
 
   // ---- Viewer settings ----
   type Row = { label: string; value: () => string; change: (dir: number) => void };
-  const flag = (label: string, k: 'watermark' | 'cueMarks' | 'pauseIcon' | 'skipAds' | 'skipBumpers'): Row => ({
+  const flag = (label: string, k: 'watermark' | 'cueMarks' | 'pauseIcon' | 'skipAds' | 'skipBumpers' | 'reduceMotion'): Row => ({
     label,
     value: () => (prefs[k] ? 'On' : 'Off'),
     change: () => (prefs = { ...prefs, [k]: !prefs[k] }),
@@ -309,6 +364,7 @@ async function showLive(s: Session) {
     flag('Pause icon', 'pauseIcon'),
     flag('Skip ads', 'skipAds'),
     flag('Skip "coming up next"', 'skipBumpers'),
+    flag('Reduce motion', 'reduceMotion'),
   ];
   let row = 0;
   function renderSettings() {
@@ -333,6 +389,7 @@ async function showLive(s: Session) {
     else if (key === 'ok' || key === 'right' || key === 'left') {
       rows[row].change(key === 'left' ? -1 : 1);
       player.setPrefs(prefs);
+      document.body.classList.toggle('reduce-motion', prefs.reduceMotion);
       applyTheme(themeFor(channels[idx]));
       void api('PUT', '/api/me/prefs', prefs).catch(() => flash("Couldn't save settings"));
     } else if (key === 'back') {

@@ -61,6 +61,26 @@ export async function buildApp(config: Config, opts: FastifyServerOptions & { no
   /** Where clients stream from. */
   server.get('/api/client-config', async () => ({ jellyfinUrl: config.jellyfinUrl }));
 
+  // Artwork for the TV guide and banner. Episodes use their show's images. No sign-in, so <img> can load it;
+  // Jellyfin serves images without a token anyway.
+  const artTarget = new Map<string, string>();
+  const ART = { backdrop: ['Backdrop', 1280], logo: ['Logo', 800], poster: ['Primary', 400] } as const;
+  server.get('/api/art/:id/:type', async (req, reply) => {
+    const { id, type } = req.params as { id: string; type: string };
+    const art = ART[type as keyof typeof ART];
+    if (!art || !/^[A-Za-z0-9-]{1,64}$/.test(id)) return reply.code(404).send();
+    let target = artTarget.get(id);
+    if (target === undefined) {
+      const [item] = await jf.byIds([id]).catch(() => []);
+      if (!item) return reply.code(404).send();
+      target = item.SeriesId ?? item.Id;
+      if (artTarget.size > 5000) artTarget.clear();
+      artTarget.set(id, target);
+    }
+    reply.header('cache-control', 'public, max-age=86400');
+    return reply.redirect(`${config.jellyfinUrl}/Items/${encodeURIComponent(target)}/Images/${art[0]}?maxWidth=${art[1]}&quality=85`, 302);
+  });
+
   server.post('/api/auth/login', async (req, reply): Promise<LoginResponse | void> => {
     const { username, password } = (req.body ?? {}) as { username?: string; password?: string };
     if (!username) return reply.code(400).send({ error: 'username is required' });

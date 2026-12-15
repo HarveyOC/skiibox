@@ -292,5 +292,6 @@ export function prefs(body: any): UserPrefs {
     skipAds: flag('skipAds', false),
     skipBumpers: flag('skipBumpers', false),
     favourites: list(body.favourites, 'favourites').map(String).slice(0, 500),
+    reduceMotion: flag('reduceMotion', false),
   };
 }

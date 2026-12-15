@@ -64,6 +64,7 @@ export const DEFAULT_PREFS: UserPrefs = {
   skipAds: false,
   skipBumpers: false,
   favourites: [],
+  reduceMotion: false,
 };
 
 const DEFAULT_SETTINGS: Settings = { adsLibraryId: null, buildDays: 7, defaultThemeId: 'modern', themes: [], categories: [] };

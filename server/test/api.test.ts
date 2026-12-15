@@ -83,6 +83,14 @@ describe('library browsing', () => {
     const r = (await req('GET', '/api/library/items?search=movie', adminToken)).json();
     expect(r.map((i: any) => i.id).sort()).toEqual(['m1', 'm2']);
   });
+  it("redirects artwork to the show's images for an episode", async () => {
+    const r = await req('GET', '/api/art/showA-s1e2/backdrop');
+    expect(r.statusCode).toBe(302);
+    expect(r.headers.location).toMatch(/\/Items\/showA\/Images\/Backdrop\?maxWidth=1280/);
+    expect((await req('GET', '/api/art/m1/logo')).headers.location).toMatch(/\/Items\/m1\/Images\/Logo/);
+    expect((await req('GET', '/api/art/m1/nope')).statusCode).toBe(404);
+    expect((await req('GET', '/api/art/missing/poster')).statusCode).toBe(404);
+  });
 });
 
 describe('channels and schedule', () => {

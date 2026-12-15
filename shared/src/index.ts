@@ -298,4 +298,6 @@ export interface UserPrefs {
   skipBumpers: boolean;
   /** Favourite channel ids. */
   favourites: string[];
+  /** No animated backgrounds, fades or slides on the TV. */
+  reduceMotion: boolean;
 }

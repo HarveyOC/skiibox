@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { ChannelConfig } from '@skiibox/shared';
 import { buildSchedule } from '../src/engine/build.js';
 import { tzFor } from '../src/engine/time.js';
+import { DEFAULT_SCREEN } from '../src/themes.js';
 import { nextMark } from '../src/engine/breaks.js';
 import { seeded } from '../src/engine/rng.js';
 import { type BuildState, emptyBuildState, type EngineItem, type Group } from '../src/engine/types.js';
@@ -52,6 +53,7 @@ function cfg(over: Partial<ChannelConfig> = {}): ChannelConfig {
     timeSlots: [],
     marathons: [],
     blocks: [],
+    screen: DEFAULT_SCREEN,
     ...over,
     breaks: { enabled: false, alignment: 0, adsPerBreak: 2, adCategories: [], identPosition: 'none', bumperSeconds: 0, ...over.breaks },
   };

@@ -4,6 +4,7 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type { AssetSlot, Channel, ChannelSummary, ChannelConfig, Ident, ScheduleItem, ScheduleKind, Settings } from '@skiibox/shared';
 import type { BuildState } from './engine/types.js';
+import { DEFAULT_SCREEN } from './themes.js';
 
 export interface StoredChannel extends ChannelConfig {
   id: string;
@@ -51,9 +52,10 @@ const CHANNEL_DEFAULTS: Partial<ChannelConfig> = {
   timeSlots: [],
   marathons: [],
   blocks: [],
+  screen: DEFAULT_SCREEN,
 };
 
-const DEFAULT_SETTINGS: Settings = { adsLibraryId: null, buildDays: 7 };
+const DEFAULT_SETTINGS: Settings = { adsLibraryId: null, buildDays: 7, defaultThemeId: 'modern', themes: [] };
 
 export class Store {
   db: Database.Database;
@@ -277,5 +279,5 @@ export function toPublicChannel(c: StoredChannel): Channel {
 
 export function toSummary(c: StoredChannel): ChannelSummary {
   const p = toPublicChannel(c);
-  return { id: p.id, number: p.number, name: p.name, logoUrl: p.logoUrl, kind: p.kind, radioDisplay: p.radioDisplay, assets: p.assets };
+  return { id: p.id, number: p.number, name: p.name, logoUrl: p.logoUrl, kind: p.kind, radioDisplay: p.radioDisplay, assets: p.assets, screen: p.screen };
 }

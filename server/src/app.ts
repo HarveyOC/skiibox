@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastify';
 import multipart from '@fastify/multipart';
 import fastifyStatic from '@fastify/static';
-import type { AssetSlot, ChannelSummary, GuideChannel, LoginResponse, NowPlaying, ScheduleKind } from '@skiibox/shared';
+import type { AssetSlot, ChannelSummary, ThemeList, GuideChannel, LoginResponse, NowPlaying, ScheduleKind } from '@skiibox/shared';
 import { Auth } from './auth.js';
 import type { Config } from './config.js';
 import { Store, toPublicChannel, toSummary } from './db.js';
@@ -12,10 +12,17 @@ import { Jellyfin, JellyfinError } from './jellyfin.js';
 import { collectionContent, loadAds } from './library.js';
 import { AUDIO_EXT, IMAGE_EXT, MediaStore, probeDurationMs, VIDEO_EXT } from './media.js';
 import { Scheduler } from './scheduler.js';
+import { PRESET_THEMES } from './themes.js';
 import * as validate from './validate.js';
 
 const HOUR = 60 * 60 * 1000;
-const ASSET_SLOTS: Record<AssetSlot, string[]> = { radioImage: IMAGE_EXT };
+const ASSET_SLOTS: Record<AssetSlot, string[]> = {
+  radioImage: IMAGE_EXT,
+  offlineImage: IMAGE_EXT,
+  offlineMusic: AUDIO_EXT,
+  bumperMusic: AUDIO_EXT,
+  cueImage: IMAGE_EXT,
+};
 const MAX_UPLOAD = 500 * 1024 * 1024;
 
 export interface App {
@@ -77,6 +84,11 @@ export async function buildApp(config: Config, opts: FastifyServerOptions & { no
 
     api.get('/api/auth/me', async (req) => req.user);
 
+    api.get('/api/themes', async (): Promise<ThemeList> => {
+      const s = store.getSettings();
+      return { defaultThemeId: s.defaultThemeId, themes: [...PRESET_THEMES, ...s.themes] };
+    });
+
     api.get('/api/channels', async (): Promise<ChannelSummary[]> =>
       store
         .listChannels()
@@ -87,10 +99,12 @@ export async function buildApp(config: Config, opts: FastifyServerOptions & { no
     api.get('/api/channels/:id/now', async (req, reply): Promise<NowPlaying | void> => {
       const { id } = req.params as { id: string };
       if (!store.getChannel(id)) return reply.code(404).send({ error: 'No such channel' });
-      const t = now();
+      // A viewer who paused or skipped ahead asks for their own point in the schedule.
+      const q = req.query as { at?: string };
+      const t = q.at && Number.isFinite(Number(q.at)) ? Number(q.at) : now();
       const item = store.itemAt(id, t);
       const upcoming = store.itemsFrom(id, item ? item.end : t, 10);
-      return { channelId: id, serverTime: t, item, offsetMs: item ? t - item.start : 0, upcoming };
+      return { channelId: id, serverTime: now(), item, offsetMs: item ? t - item.start : 0, upcoming };
     });
 
     api.get('/api/channels/:id/schedule', async (req, reply) => {
@@ -123,9 +137,22 @@ export async function buildApp(config: Config, opts: FastifyServerOptions & { no
     admin.get('/api/settings', async () => store.getSettings());
     admin.put('/api/settings', async (req) => {
       const s = validate.settings(req.body);
+      const before = store.getSettings();
       store.saveSettings(s);
-      for (const c of store.listChannels()) void scheduler.rebuild(c.id);
+      // Theme edits don't touch schedules.
+      if (before.adsLibraryId !== s.adsLibraryId || before.buildDays !== s.buildDays)
+        for (const c of store.listChannels()) void scheduler.rebuild(c.id);
       return s;
+    });
+
+    /** Theme background images. */
+    admin.post('/api/admin/uploads/image', async (req) => {
+      const file = await req.file();
+      if (!file) throw new validate.ValidationError('Attach an image');
+      const name = await media.save(file, media.assets, IMAGE_EXT).catch((e: Error) => {
+        throw new validate.ValidationError(e.message);
+      });
+      return { url: `/media/assets/${name}` };
     });
 
     admin.get('/api/library/views', async (req) => jf.views(req.jellyfinToken, req.user.id));

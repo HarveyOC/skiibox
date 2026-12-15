@@ -1,45 +1,73 @@
-/* TV layout. Sizes in vw so it scales between 1280 and 3840 wide screens. */
+/* TV layout. Sizes in vw so it scales between 1280 and 3840 wide screens. Colours come from the theme (theme.ts). */
 html, body { overflow: hidden; font-size: 1.25vw; cursor: none; }
+body { font-family: var(--font); color: var(--text); }
 .player .card h2 { font-size: 3.5rem; }
 .player .card p { font-size: 2rem; }
 
 .tv-login { display: grid; gap: 1rem; width: 30vw; margin: 18vh auto; }
 .tv-login h1 { font-size: 3rem; margin: 0 0 1rem; }
 .tv-login input, .tv-login button { font: inherit; padding: 0.8rem 1rem; border-radius: 0.5rem; border: 2px solid #444; background: #1a1a1a; color: inherit; }
-.tv-login input:focus, .tv-login button:focus { outline: none; border-color: #8ab4ff; }
+.tv-login input:focus, .tv-login button:focus { outline: none; border-color: var(--accent); }
 
-.banner { position: fixed; left: 5vw; right: 5vw; bottom: 6vh; padding: 1.2rem 1.6rem; display: grid; gap: 0.6rem; background: rgba(8, 12, 24, 0.85); border-radius: 0.8rem; }
+.banner { position: fixed; left: 5vw; right: 5vw; bottom: 6vh; padding: 1.2rem 1.6rem; display: grid; gap: 0.6rem; background: var(--panel-alt); opacity: 0.95; border-radius: calc(var(--radius) * 2); }
 .banner-ch { display: flex; align-items: center; gap: 1rem; font-size: 1.6rem; font-weight: 600; }
 .banner-ch img { height: 2.4rem; max-width: 8rem; object-fit: contain; }
 .banner-body { display: grid; gap: 0.3rem; font-size: 1.2rem; }
-.tag { display: inline-block; width: 4rem; color: #8ab4ff; font-weight: 600; }
+.tag { display: inline-block; width: 4rem; color: var(--accent); font-weight: 600; }
 
 .digits { position: fixed; top: 5vh; left: 4vw; font-size: 3rem; font-weight: 700; padding: 0.4rem 1rem; background: rgba(0, 0, 0, 0.7); border-radius: 0.5rem; }
 .toast { position: fixed; top: 5vh; left: 50%; transform: translateX(-50%); font-size: 1.4rem; padding: 0.6rem 1.2rem; background: rgba(0, 0, 0, 0.8); border-radius: 0.5rem; }
 
 .dialog { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(0, 0, 0, 0.6); }
-.dialog-box { padding: 2rem 3rem; background: #111827; border-radius: 1rem; text-align: center; }
+.dialog-box { padding: 2rem 3rem; background: var(--panel-alt); border-radius: calc(var(--radius) * 2.5); text-align: center; }
 .dialog-box h2 { margin: 0 0 1.5rem; font-size: 2rem; }
 .dialog-buttons { display: flex; gap: 1rem; justify-content: center; }
-.dialog-buttons span { padding: 0.6rem 1.4rem; border-radius: 0.5rem; border: 2px solid #333; font-size: 1.3rem; }
-.dialog-buttons .focus { border-color: #8ab4ff; background: #1e3a8a; }
+.dialog-buttons span { padding: 0.6rem 1.4rem; border-radius: var(--radius); border: 2px solid var(--panel); font-size: 1.3rem; }
+.dialog-buttons .focus { border-color: var(--accent); background: var(--focus); color: var(--focus-text); }
 
 .guide-msg { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 1.6rem; text-align: center; }
-.guide { position: fixed; inset: 0; padding: 4vh 4vw; background: rgba(6, 10, 22, 0.97); display: flex; flex-direction: column; }
-.guide-details { height: 9rem; }
+.guide { position: fixed; inset: 0; padding: 4vh 4vw; background-color: var(--bg); background-image: var(--bg-image); background-size: cover; display: flex; flex-direction: column; }
+.guide-top { display: flex; gap: 2vw; }
+.guide-details { height: 9rem; flex: 1; min-width: 0; }
+.guide-preview { display: none; }
 .guide-title { font-size: 2.2rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.guide-sub { font-size: 1.3rem; color: #aab; margin-top: 0.5rem; white-space: pre; }
+.guide-sub { font-size: 1.3rem; color: var(--muted); margin-top: 0.5rem; white-space: pre; }
 .guide-head, .guide-row { display: flex; }
 .guide-head { height: 2.4rem; }
 .guide-ch { width: 14rem; flex: none; display: flex; align-items: center; gap: 0.8rem; padding: 0 1rem; overflow: hidden; white-space: nowrap; }
 .guide-ch img { height: 2.2rem; max-width: 7rem; object-fit: contain; }
 .guide-ruler, .guide-lane { position: relative; flex: 1; }
-.guide-ruler span { position: absolute; top: 0.4rem; font-size: 1.1rem; color: #aab; padding-left: 0.4rem; border-left: 2px solid #334; }
+.guide-ruler span { position: absolute; top: 0.4rem; font-size: 1.1rem; color: var(--muted); padding-left: 0.4rem; border-left: 2px solid var(--panel); }
 .guide-grid { position: relative; }
 .guide-nowwrap { position: absolute; top: 0; bottom: 0; left: 14rem; right: 0; pointer-events: none; z-index: 1; }
-.guide-now { position: absolute; top: 0; bottom: 0; width: 2px; background: #ffcc33; }
+.guide-now { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--accent); }
 .guide-row { height: 4.6rem; margin-bottom: 0.3rem; }
-.guide-row .guide-ch { background: #121a30; border-radius: 0.4rem; margin-right: 0.3rem; font-size: 1.2rem; }
-.guide-row.current .guide-ch { background: #1e3a8a; }
-.guide-cell { position: absolute; top: 0; bottom: 0; padding: 0 0.8rem; display: flex; align-items: center; background: #18223d; border: 2px solid #0a1020; border-radius: 0.4rem; font-size: 1.15rem; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.guide-cell.focus { background: #2563eb; border-color: #8ab4ff; }
+.guide-row .guide-ch { background: var(--panel-alt); border-radius: var(--radius); margin-right: 0.3rem; font-size: 1.2rem; }
+.guide-row.current .guide-ch { background: var(--focus); color: var(--focus-text); }
+.guide-cell { position: absolute; top: 0; bottom: 0; padding: 0 0.8rem; display: flex; align-items: center; background: var(--panel); border: 2px solid var(--bg); border-radius: var(--radius); font-size: 1.15rem; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.guide-cell.focus { background: var(--focus); color: var(--focus-text); border-color: var(--accent); }
+
+/* ---- Classic 2000s: blue bevelled panels, yellow highlights, live picture top right ---- */
+.theme-classic .guide { background: linear-gradient(180deg, var(--panel-alt), var(--bg) 60%); background-image: var(--bg-image), linear-gradient(180deg, var(--panel-alt), var(--bg) 60%); padding: 3vh 3vw; }
+.theme-classic .guide-top { height: 30vh; margin-bottom: 1.5vh; }
+.theme-classic .guide-details { height: auto; padding: 1.2rem 1.6rem; background: linear-gradient(180deg, var(--panel), var(--panel-alt)); border: 2px solid rgba(255, 255, 255, 0.35); border-radius: var(--radius); box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.25); }
+.theme-classic .guide-title { color: var(--accent); white-space: normal; }
+.theme-classic .guide-preview { display: block; width: calc(30vh * 16 / 9); flex: none; border: 2px solid rgba(255, 255, 255, 0.35); border-radius: var(--radius); background: #000; }
+.theme-classic.guide-open .player { inset: auto; top: calc(3vh + 2px); right: calc(3vw + 2px); width: calc(30vh * 16 / 9 - 4px); height: calc(30vh - 4px); z-index: 2; border-radius: var(--radius); overflow: hidden; }
+.theme-classic.guide-open .player .logo, .theme-classic.guide-open .player .next-strip { display: none; }
+.theme-classic .guide-head { background: var(--panel-alt); border-radius: var(--radius) var(--radius) 0 0; }
+.theme-classic .guide-ruler span { color: var(--accent); font-weight: 700; border-left-color: rgba(255, 255, 255, 0.35); }
+.theme-classic .guide-row { height: 4rem; margin-bottom: 2px; }
+.theme-classic .guide-row .guide-ch { background: linear-gradient(180deg, var(--panel), var(--panel-alt)); border-radius: 0; margin-right: 2px; }
+.theme-classic .guide-row.current .guide-ch { background: var(--focus); color: var(--focus-text); }
+.theme-classic .guide-cell { background: linear-gradient(180deg, var(--panel), var(--panel-alt)); border: 1px solid rgba(255, 255, 255, 0.3); border-radius: 0; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25); }
+.theme-classic .guide-cell.focus { background: var(--focus); color: var(--focus-text); border-color: var(--focus); }
+.theme-classic .guide-now { background: var(--accent); width: 3px; }
+.theme-classic .banner { left: 4vw; right: 4vw; bottom: 5vh; padding: 0; gap: 0; background: linear-gradient(180deg, var(--panel), var(--panel-alt)); border: 2px solid rgba(255, 255, 255, 0.35); border-radius: var(--radius); overflow: hidden; }
+.theme-classic .banner-ch { padding: 0.6rem 1.2rem; background: var(--bg); border-bottom: 2px solid var(--accent); }
+.theme-classic .banner-ch .num { color: var(--accent); }
+.theme-classic .banner-body { padding: 0.8rem 1.2rem; }
+.theme-classic .tag { color: var(--accent); }
+.theme-classic.guide-open .player .card h2 { font-size: 1.4rem; margin-bottom: 0.3rem; }
+.theme-classic.guide-open .player .card p { font-size: 1rem; }
+.theme-classic.guide-open .player .card img { max-height: 8vh; margin-bottom: 0.3rem; }

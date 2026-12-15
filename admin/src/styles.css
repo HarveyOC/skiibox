@@ -56,3 +56,4 @@ details > summary { cursor: pointer; }
 .week-block.swap { background: #2e4a7a; border: 1px solid var(--accent); }
 .week-block.selected { outline: 2px solid white; }
 .week-handle { position: absolute; left: 0; right: 0; bottom: 0; height: 6px; cursor: ns-resize; }
+input[type='color'] { padding: 2px; width: 3.2rem; height: 2rem; }

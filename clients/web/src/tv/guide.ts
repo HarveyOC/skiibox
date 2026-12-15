@@ -26,6 +26,7 @@ export class Guide {
 
   async open(currentChannelId: string | undefined) {
     this.el.hidden = false;
+    document.body.classList.add('guide-open');
     this.el.replaceChildren(h('div', { className: 'guide-msg' }, 'Loading guide…'));
     const now = Date.now();
     this.from = Math.floor(now / HALF_HOUR) * HALF_HOUR;
@@ -49,6 +50,7 @@ export class Guide {
 
   close() {
     this.el.hidden = true;
+    document.body.classList.remove('guide-open');
   }
 
   get isOpen() {
@@ -163,7 +165,8 @@ export class Guide {
     nowLine.hidden = np < 0 || np > 100;
 
     this.el.replaceChildren(
-      details,
+      // The classic theme shows the live picture in the preview box.
+      h('div', { className: 'guide-top' }, details, h('div', { className: 'guide-preview' })),
       h('div', { className: 'guide-head' }, h('div', { className: 'guide-ch' }), ruler),
       h('div', { className: 'guide-grid' }, h('div', { className: 'guide-nowwrap' }, nowLine), ...rows),
     );

@@ -133,6 +133,7 @@ export interface ChannelConfig {
   timeSlots: TimeSlot[];
   marathons: Marathon[];
   blocks: ScheduleBlock[];
+  screen: ScreenSettings;
 }
 
 export interface Ident {
@@ -151,8 +152,56 @@ export interface Channel extends ChannelConfig {
 }
 
 /** Per-channel uploads besides the logo and idents. */
-export type AssetSlot = 'radioImage';
+export type AssetSlot = 'radioImage' | 'offlineImage' | 'offlineMusic' | 'bumperMusic' | 'cueImage';
 export type ChannelAssets = Partial<Record<AssetSlot, string>>;
+
+/** On-screen extras drawn by the client. */
+export interface ScreenSettings {
+  watermark: {
+    corner: 'tl' | 'tr' | 'bl' | 'br';
+    /** Height as % of the screen, 3–20. */
+    size: number;
+    /** 10–100. */
+    opacity: number;
+    showDuringIdents: boolean;
+  };
+  /** Lower-third "Next: …" strip near the end of a programme. */
+  overlayBumper: { enabled: boolean; secondsBeforeEnd: number; showFor: number };
+  /** Corner mark before a break. 'ticker' is the rotating preset; 'image' uses the uploaded cue image. */
+  cue: { enabled: boolean; secondsBeforeEnd: number; style: 'ticker' | 'image' };
+  /** Off-air screen. "{time}" in the message becomes the time the channel returns. */
+  offline: { message: string; background: 'random' | string; textColour: string };
+  /** Theme for this channel, or null to use the default. */
+  themeId: string | null;
+}
+
+export interface Theme {
+  id: string;
+  name: string;
+  /** Layout: clean modern, or a classic early-2000s satellite guide. */
+  base: 'modern' | 'classic';
+  builtIn?: boolean;
+  colours: {
+    background: string;
+    panel: string;
+    panelAlt: string;
+    accent: string;
+    text: string;
+    muted: string;
+    focus: string;
+    focusText: string;
+  };
+  /** CSS font-family. */
+  font: string;
+  /** Panel corner radius, rem (0–2). */
+  radius: number;
+  backgroundImage: string | null;
+}
+
+export interface ThemeList {
+  defaultThemeId: string;
+  themes: Theme[];
+}
 
 export interface ChannelSummary {
   id: string;
@@ -162,6 +211,7 @@ export interface ChannelSummary {
   kind: 'tv' | 'radio';
   radioDisplay: 'visualiser' | 'image';
   assets: ChannelAssets;
+  screen: ScreenSettings;
 }
 
 export type ScheduleKind = 'programme' | 'ad' | 'ident' | 'bumper' | 'standby' | 'offline';
@@ -199,6 +249,9 @@ export interface GuideChannel extends ChannelSummary {
 export interface Settings {
   adsLibraryId: string | null;
   buildDays: 7 | 14 | 30;
+  defaultThemeId: string;
+  /** Themes made in the designer (the presets aren't stored). */
+  themes: Theme[];
 }
 
 export interface AuthUser {

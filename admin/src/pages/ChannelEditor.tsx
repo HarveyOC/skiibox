@@ -4,6 +4,7 @@ import { api, upload } from '../api';
 import { ContentPicker } from '../components/ContentPicker';
 import { Marathons } from '../components/Marathons';
 import { TimeSlots } from '../components/TimeSlots';
+import { DEFAULT_SCREEN, ScreenSettings } from '../components/ScreenSettings';
 import { WeekGrid } from '../components/WeekGrid';
 import { hhmm, toMin } from '../time';
 
@@ -32,6 +33,7 @@ const blank = (): ChannelConfig => ({
   timeSlots: [],
   marathons: [],
   blocks: [],
+  screen: DEFAULT_SCREEN,
   sortMode: 'random',
   blockSize: 2,
   episodeStart: 'first',
@@ -89,7 +91,11 @@ export function ChannelEditor({ channelId }: { channelId: string | null }) {
     }
   };
 
-  const doUpload = async (kind: 'logo' | 'idents' | 'assets/radioImage', file?: File) => {
+  const removeAsset = async (slot: string) => {
+    if (channelId) setChannel(await api<Channel>('DELETE', `/api/admin/channels/${channelId}/assets/${slot}`));
+  };
+
+  const doUpload = async (kind: string, file?: File) => {
     if (!file || !channelId) return;
     setBusy(true);
     setStatus('Uploading…');
@@ -304,6 +310,9 @@ export function ChannelEditor({ channelId }: { channelId: string | null }) {
           </>
         )}
       </div>
+
+      <h2>On screen</h2>
+      <ScreenSettings value={cfg.screen} onChange={(screen) => set({ screen })} channel={channel} upload={doUpload} remove={removeAsset} busy={busy} />
 
       {channel && (
         <>

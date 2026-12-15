@@ -1,6 +1,7 @@
-import type { ChannelSummary, NowPlaying } from '@skiibox/shared';
+import type { ChannelSummary, NowPlaying, ThemeList } from '@skiibox/shared';
 import { api, login, session, signOut, type Session } from './api';
 import { ChannelPlayer, label } from './player';
+import { applyTheme } from './theme';
 import './style.css';
 
 const root = document.getElementById('root')!;
@@ -35,9 +36,10 @@ async function showChannels(s: Session) {
     list,
   );
   try {
-    const [channels, cfg] = await Promise.all([
+    const [channels, cfg, themes] = await Promise.all([
       api<ChannelSummary[]>('GET', '/api/channels'),
       api<{ jellyfinUrl: string }>('GET', '/api/client-config', undefined, false),
+      api<ThemeList>('GET', '/api/themes'),
     ]);
     if (!channels.length) return list.replaceChildren('No channels yet. Add some in the admin page.');
     list.replaceChildren(
@@ -45,7 +47,11 @@ async function showChannels(s: Session) {
         const b = h('button', { className: 'channel' }, h('span', { className: 'num' }, String(c.number)));
         if (c.logoUrl) b.append(h('img', { src: c.logoUrl, alt: '' }));
         b.append(h('span', {}, c.name));
-        b.onclick = () => watch(s, cfg.jellyfinUrl, c);
+        b.onclick = () => {
+          const t = themes.themes.find((x) => x.id === (c.screen.themeId ?? themes.defaultThemeId)) ?? themes.themes[0];
+          applyTheme(t);
+          watch(s, cfg.jellyfinUrl, c);
+        };
         return b;
       }),
     );
@@ -64,7 +70,13 @@ function watch(s: Session, jellyfinUrl: string, channel: ChannelSummary) {
     document.removeEventListener('keydown', onKey);
     void showChannels(s);
   };
-  const onKey = (e: KeyboardEvent) => e.key === 'Escape' && close();
+  const onKey = (e: KeyboardEvent) => {
+    if (e.key === 'Escape') close();
+    else if (e.key === ' ' || e.key === 'k') {
+      e.preventDefault();
+      player.togglePause();
+    }
+  };
   back.onclick = close;
   document.addEventListener('keydown', onKey);
   void player.tune(channel);

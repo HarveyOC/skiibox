@@ -9,10 +9,14 @@ import type {
   Marathon,
   Repeat,
   ScheduleBlock,
+  ScreenSettings,
   Settings,
+  Theme,
   SortMode,
   TimeSlot,
 } from '@skiibox/shared';
+
+import { DEFAULT_SCREEN, PRESET_THEMES } from './themes.js';
 
 export class ValidationError extends Error {}
 
@@ -161,6 +165,72 @@ function blocks(v: unknown): ScheduleBlock[] {
   });
 }
 
+const COLOUR = /^#[0-9a-fA-F]{6}$/;
+
+function colour(v: unknown, fallback: string, name: string): string {
+  if (v === undefined) return fallback;
+  if (typeof v !== 'string' || !COLOUR.test(v)) throw new ValidationError(`${name} must be a colour like #1d48b8`);
+  return v.toLowerCase();
+}
+
+function screen(v: any): ScreenSettings {
+  const d = DEFAULT_SCREEN;
+  const w = v?.watermark ?? {};
+  const o = v?.overlayBumper ?? {};
+  const c = v?.cue ?? {};
+  const off = v?.offline ?? {};
+  return {
+    watermark: {
+      corner: oneOf(w.corner, ['tl', 'tr', 'bl', 'br'] as ScreenSettings['watermark']['corner'][], d.watermark.corner, 'screen.watermark.corner'),
+      size: int(w.size, 3, 20, d.watermark.size, 'screen.watermark.size'),
+      opacity: int(w.opacity, 10, 100, d.watermark.opacity, 'screen.watermark.opacity'),
+      showDuringIdents: !!w.showDuringIdents,
+    },
+    overlayBumper: {
+      enabled: !!o.enabled,
+      secondsBeforeEnd: int(o.secondsBeforeEnd, 10, 1800, d.overlayBumper.secondsBeforeEnd, 'screen.overlayBumper.secondsBeforeEnd'),
+      showFor: int(o.showFor, 5, 120, d.overlayBumper.showFor, 'screen.overlayBumper.showFor'),
+    },
+    cue: {
+      enabled: !!c.enabled,
+      secondsBeforeEnd: int(c.secondsBeforeEnd, 3, 120, d.cue.secondsBeforeEnd, 'screen.cue.secondsBeforeEnd'),
+      style: oneOf(c.style, ['ticker', 'image'] as ScreenSettings['cue']['style'][], d.cue.style, 'screen.cue.style'),
+    },
+    offline: {
+      message: String(off.message ?? d.offline.message).slice(0, 200),
+      background: off.background === undefined || off.background === 'random' ? 'random' : colour(off.background, '', 'screen.offline.background'),
+      textColour: colour(off.textColour, d.offline.textColour, 'screen.offline.textColour'),
+    },
+    themeId: v?.themeId ? String(v.themeId) : null,
+  };
+}
+
+function theme(v: any, i: number): Theme {
+  const n = `themes[${i}]`;
+  if (!v || typeof v !== 'object') throw new ValidationError(`${n} is not a theme`);
+  const name = String(v.name ?? '').trim();
+  if (!name) throw new ValidationError(`${n} needs a name`);
+  const base = PRESET_THEMES.find((t) => t.base === v.base) ?? PRESET_THEMES[0];
+  const c = v.colours ?? {};
+  const colours = {} as Theme['colours'];
+  for (const k of Object.keys(base.colours) as (keyof Theme['colours'])[]) colours[k] = colour(c[k], base.colours[k], `${n}.colours.${k}`);
+  const radius = Number(v.radius ?? base.radius);
+  if (!(radius >= 0 && radius <= 2)) throw new ValidationError(`${n}.radius must be 0 to 2`);
+  const bg = v.backgroundImage;
+  if (bg != null && !(typeof bg === 'string' && bg.startsWith('/media/assets/'))) throw new ValidationError(`${n}.backgroundImage must be an upload`);
+  const theId = id(v.id);
+  if (PRESET_THEMES.some((p) => p.id === theId)) throw new ValidationError(`${n} can't replace a built-in theme`);
+  return {
+    id: theId,
+    name: name.slice(0, 60),
+    base: base.base,
+    colours,
+    font: String(v.font ?? base.font).replace(/[;{}<>]/g, '').slice(0, 120),
+    radius,
+    backgroundImage: bg ?? null,
+  };
+}
+
 export function channelConfig(body: any): ChannelConfig {
   if (!body || typeof body !== 'object') throw new ValidationError('Expected a JSON body');
   const name = String(body.name ?? '').trim();
@@ -194,6 +264,7 @@ export function channelConfig(body: any): ChannelConfig {
     timeSlots: timeSlots(body.timeSlots),
     marathons: marathons(body.marathons),
     blocks: blocks(body.blocks),
+    screen: screen(body.screen),
   };
 }
 
@@ -202,5 +273,7 @@ export function settings(body: any): Settings {
   return {
     adsLibraryId: body.adsLibraryId ? String(body.adsLibraryId) : null,
     buildDays: oneOf(body.buildDays, [7, 14, 30] as const as (7 | 14 | 30)[], 7, 'buildDays'),
+    defaultThemeId: body.defaultThemeId ? String(body.defaultThemeId) : 'modern',
+    themes: list(body.themes, 'themes').map(theme),
   };
 }

@@ -1,8 +1,9 @@
 // TV interface (webOS first): full-screen live channel, remote-key navigation, guide.
 // Served by skiibox at /watch/tv.html and loaded by the webOS launcher app.
-import type { ChannelSummary, NowPlaying, ScheduleItem } from '@skiibox/shared';
+import type { ChannelSummary, NowPlaying, ScheduleItem, Theme, ThemeList } from '@skiibox/shared';
 import { api, login, session, signOut, type Session } from '../api';
 import { ChannelPlayer, label } from '../player';
+import { applyTheme } from '../theme';
 import { Guide } from './guide';
 import { keyOf, type Key } from './keys';
 import { clock, h } from './util';
@@ -10,6 +11,8 @@ import '../style.css';
 import './tv.css';
 
 const root = document.getElementById('root')!;
+/** Opened by the admin theme designer in a frame: shows the guide and takes themes by message. */
+const PREVIEW = new URLSearchParams(location.search).has('preview');
 const LAST_CHANNEL = 'skiibox.tv.lastChannel';
 let keyHandler: ((key: Key, digit?: number) => void) | null = null;
 
@@ -66,10 +69,12 @@ async function showLive(s: Session) {
   root.replaceChildren(h('div', { className: 'guide-msg' }, 'Loading channels…'));
   let channels: ChannelSummary[];
   let cfg: { jellyfinUrl: string };
+  let themes: ThemeList;
   try {
-    [channels, cfg] = await Promise.all([
+    [channels, cfg, themes] = await Promise.all([
       api<ChannelSummary[]>('GET', '/api/channels'),
       api<{ jellyfinUrl: string }>('GET', '/api/client-config', undefined, false),
+      api<ThemeList>('GET', '/api/themes'),
     ]);
   } catch (ex) {
     root.replaceChildren(h('div', { className: 'guide-msg' }, (ex as Error).message, h('br'), 'Press OK to retry.'));
@@ -77,6 +82,11 @@ async function showLive(s: Session) {
     return;
   }
   channels.sort((a, b) => a.number - b.number);
+  const themeFor = (c: ChannelSummary | undefined): Theme => {
+    const byId = (id: string | null | undefined) => themes.themes.find((t) => t.id === id);
+    return byId(c?.screen.themeId) ?? byId(themes.defaultThemeId) ?? themes.themes[0];
+  };
+  applyTheme(themeFor(undefined));
   if (!channels.length) {
     root.replaceChildren(h('div', { className: 'guide-msg' }, 'No channels yet. Add some in the skiibox admin page.'));
     keyHandler = (key) => (key === 'back' ? exitApp() : key === 'ok' ? void showLive(s) : undefined);
@@ -107,9 +117,18 @@ async function showLive(s: Session) {
   let bannerTimer = 0;
   let bannerGen = 0;
 
+  if (PREVIEW) {
+    window.addEventListener('message', (e) => {
+      if (e.origin === location.origin && e.data?.type === 'skiibox-theme') applyTheme(e.data.theme as Theme);
+    });
+    void guide.open(channels[0].id);
+    return;
+  }
+
   function tune(i: number) {
     idx = (i + channels.length) % channels.length;
     const c = channels[idx];
+    applyTheme(themeFor(c));
     localStorage.setItem(LAST_CHANNEL, c.id);
     showBanner(c);
     // Wait for the remote to settle when flicking through channels.
@@ -135,7 +154,7 @@ async function showLive(s: Session) {
         const line = (tag: string, p: ScheduleItem) =>
           h('div', {}, h('span', { className: 'tag' }, tag), `${clock(p.start)}  ${label(p)}`);
         if (nowProg) body.append(line('Now', nowProg));
-        else body.append(h('div', {}, h('span', { className: 'tag' }, 'Now'), np.item ? 'Break' : 'Off air'));
+        else body.append(h('div', {}, h('span', { className: 'tag' }, 'Now'), np.item && np.item.kind !== 'offline' ? 'Break' : 'Off air'));
         if (nextProg) body.append(line('Next', nextProg));
       })
       .catch(() => {});
@@ -211,6 +230,12 @@ async function showLive(s: Session) {
         return void guide.open(channels[idx].id);
       case 'digit':
         return digit(d!);
+      case 'pause':
+        return player.pause();
+      case 'play':
+        return player.resume();
+      case 'playpause':
+        return player.togglePause();
       case 'back':
         choice = 0;
         renderDialog();

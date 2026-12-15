@@ -261,4 +261,28 @@ describe('channels and schedule', () => {
     const bad = multipart('file', 'x.exe', png);
     expect((await app.server.inject({ method: 'POST', url: `/api/admin/channels/${c.id}/assets/radioImage`, payload: bad.body, headers: bad.headers })).statusCode).toBe(400);
   });
+
+  it('serves themes and saves designer themes', async () => {
+    const t = (await req('GET', '/api/themes', viewerToken)).json();
+    expect(t.defaultThemeId).toBe('modern');
+    expect(t.themes.map((x: any) => x.id)).toEqual(['modern', 'classic']);
+    const s = (await req('GET', '/api/settings', adminToken)).json();
+    const mine = { ...t.themes[1], id: 'mine', name: 'Mine', builtIn: undefined, colours: { ...t.themes[1].colours, accent: '#ff0000' } };
+    const put = await req('PUT', '/api/settings', adminToken, { ...s, themes: [mine], defaultThemeId: 'mine' });
+    expect(put.statusCode).toBe(200);
+    const t2 = (await req('GET', '/api/themes', viewerToken)).json();
+    expect(t2.defaultThemeId).toBe('mine');
+    expect(t2.themes[2].colours.accent).toBe('#ff0000');
+    const bad = await req('PUT', '/api/settings', adminToken, { ...s, themes: [{ ...mine, colours: { accent: 'red' } }] });
+    expect(bad.statusCode).toBe(400);
+  });
+
+  it('gives channel screen settings to clients and serves now-playing at a chosen time', async () => {
+    const list = (await req('GET', '/api/channels', viewerToken)).json();
+    expect(list[0].screen.watermark.corner).toBe('tr');
+    const later = clock + 3 * 60 * MIN;
+    const np = (await req('GET', `/api/channels/${list[0].id}/now?at=${later}`, viewerToken)).json();
+    expect(np.item.start).toBeLessThanOrEqual(later);
+    expect(np.item.end).toBeGreaterThan(later);
+  });
 });

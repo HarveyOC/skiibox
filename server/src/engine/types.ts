@@ -61,6 +61,8 @@ export interface BuildState {
   at: number;
   /** Programme time and count since the last ad break, for the minimum gap between ads. */
   gap?: { ms: number; count: number };
+  /** Ads still to play this time round, in order. Every ad plays once before any repeats. */
+  adDeck?: string[];
 }
 
 export const emptyBuildState = (): BuildState => ({ main: emptyState(), subs: {}, done: [], at: 0 });

@@ -157,7 +157,10 @@ class Builder {
     if (!timeOk || !countOk) return;
     gap.ms = 0;
     gap.count = 0;
-    for (const r of planBreak(this.t, breaks, this.input.idents, this.input.ads, this.input.rng)) {
+    const deck = { ids: this.state.adDeck ?? [] };
+    const planned = planBreak(this.t, breaks, this.input.idents, this.input.ads, this.input.rng, deck);
+    this.state.adDeck = deck.ids;
+    for (const r of planned) {
       if (r.start >= stop) break;
       this.push({ ...r, end: Math.min(r.end, stop) });
     }

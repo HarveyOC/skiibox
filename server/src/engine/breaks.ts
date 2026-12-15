@@ -37,7 +37,35 @@ export const MIN_BREAK_MS = 60_000;
  * With alignment, ads fill most of the gap and the bumper stretches or shrinks (between the channel's
  * shortest and longest bumper) so the end ident finishes exactly on the mark.
  */
-export function planBreak(t: number, cfg: BreakSettings, idents: Ident[], ads: EngineItem[], rng: Rng): NewScheduleRow[] {
+/**
+ * Ads in play order, like a shuffled deck: what's left of this round first, then a fresh shuffle for the
+ * next round. `settle` records what was used and keeps the rest for the next break.
+ */
+function adOrder(ads: EngineItem[], deck: { ids: string[] }, rng: Rng) {
+  const byId = new Map(ads.filter((a) => a.runtimeMs > 0).map((a) => [a.id, a]));
+  let current = deck.ids.map((id) => byId.get(id)).filter((a): a is EngineItem => !!a);
+  if (!current.length) current = shuffle([...byId.values()], rng);
+  const next = shuffle([...byId.values()], rng);
+  return {
+    candidates: [...current, ...next],
+    settle(chosen: EngineItem[]) {
+      const inCurrent = new Set(current.map((a) => a.id));
+      const used = new Set(chosen.map((a) => a.id));
+      // Ads taken from the next round: chosen ones this round didn't hold.
+      const usedNext = new Set(chosen.filter((a) => !inCurrent.has(a.id)).map((a) => a.id));
+      // Take each chosen ad off once, so a copy queued for the next round stays.
+      const rest: string[] = [];
+      for (const a of current) {
+        if (used.has(a.id)) used.delete(a.id);
+        else rest.push(a.id);
+      }
+      // Only start the next round once this one is used up (or an ad from it was needed).
+      deck.ids = usedNext.size || !rest.length ? [...rest, ...next.filter((a) => !usedNext.has(a.id)).map((a) => a.id)] : rest;
+    },
+  };
+}
+
+export function planBreak(t: number, cfg: BreakSettings, idents: Ident[], ads: EngineItem[], rng: Rng, deck: { ids: string[] } = { ids: [] }): NewScheduleRow[] {
   if (!cfg.enabled) return [];
   const pickIdent = () => (idents.length ? idents[randInt(rng, idents.length)] : null);
   const startIdent = cfg.identPosition === 'start' || cfg.identPosition === 'both' ? pickIdent() : null;
@@ -49,13 +77,16 @@ export function planBreak(t: number, cfg: BreakSettings, idents: Ident[], ads: E
   let chosen: EngineItem[] = [];
   let leftover = 0;
   let bumperMs = maxBumperMs;
-  const pool = shuffle(ads.filter((a) => a.runtimeMs > 0), rng);
+  const order = adOrder(ads, deck, rng);
+  const pool = order.candidates;
   if (cfg.alignment > 0) {
     // Leave room for the shortest bumper before filling with ads.
     const mark = nextMark(t + Math.max(MIN_BREAK_MS, identsMs + minBumperMs), cfg.alignment);
     let remaining = mark - t - identsMs - minBumperMs;
+    const taken = new Set<string>();
     for (const ad of pool) {
-      if (ad.runtimeMs <= remaining) {
+      if (!taken.has(ad.id) && ad.runtimeMs <= remaining) {
+        taken.add(ad.id);
         chosen.push(ad);
         remaining -= ad.runtimeMs;
       }
@@ -64,8 +95,10 @@ export function planBreak(t: number, cfg: BreakSettings, idents: Ident[], ads: E
     bumperMs = minBumperMs + Math.min(remaining, maxBumperMs - minBumperMs);
     leftover = mark - t - identsMs - chosen.reduce((a, ad) => a + ad.runtimeMs, 0) - bumperMs;
   } else {
-    chosen = pool.slice(0, Math.min(10, Math.max(1, cfg.adsPerBreak)));
+    const want = Math.min(10, Math.max(1, cfg.adsPerBreak));
+    for (const ad of pool) if (chosen.length < want && !chosen.some((c) => c.id === ad.id)) chosen.push(ad);
   }
+  order.settle(chosen);
 
   const rows: NewScheduleRow[] = [];
   let cur = t;

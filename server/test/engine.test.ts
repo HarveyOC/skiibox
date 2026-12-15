@@ -240,6 +240,28 @@ describe('5-minute starts', () => {
   });
 });
 
+describe('ad rotation', () => {
+  const ads = Array.from({ length: 7 }, (_, i) => ({ id: `ad${i}`, name: 'ad', type: 'Video', runtimeMs: 30_000, seriesName: null, season: null, episode: null }));
+  it('plays every ad once before any repeats, then reshuffles', () => {
+    const c = cfg({ breaks: { enabled: true, alignment: 0, adsPerBreak: 3 } });
+    const { rows } = run(c, [show('A', 40)], 8, { ads });
+    const played = rows.filter((r) => r.kind === 'ad').map((r) => r.jellyfinId!);
+    expect(played.length).toBeGreaterThanOrEqual(21);
+    for (let i = 0; i + 7 <= 21; i += 7) expect(new Set(played.slice(i, i + 7)).size).toBe(7);
+    // A different order next round.
+    expect(played.slice(7, 14)).not.toEqual(played.slice(0, 7));
+  });
+  it('keeps its place across builds', () => {
+    const c = cfg({ breaks: { enabled: true, alignment: 0, adsPerBreak: 3 } });
+    const first = run(c, [show('A', 40)], 1, { ads });
+    const last = first.progs[first.progs.length - 1];
+    const before = first.rows.filter((r) => r.kind === 'ad' && r.start < last.start).map((r) => r.jellyfinId!);
+    const second = run(c, [show('A', 40)], 3, { ads, state: structuredClone(last.state!), from: last.start });
+    const played = [...before, ...second.rows.filter((r) => r.kind === 'ad').map((r) => r.jellyfinId!)];
+    for (let i = 0; i + 7 <= played.length; i += 7) expect(new Set(played.slice(i, i + 7)).size).toBe(7);
+  });
+});
+
 describe('minimum gap between ad breaks', () => {
   const ads = Array.from({ length: 6 }, (_, i) => ({ id: `ad${i}`, name: 'ad', type: 'Video', runtimeMs: 30_000, seriesName: null, season: null, episode: null }));
   const breaksAfter = (rows: { kind: string }[]) => {

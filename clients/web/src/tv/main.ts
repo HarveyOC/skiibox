@@ -239,6 +239,11 @@ async function showLive(s: Session) {
       const n = Number(typed);
       typed = '';
       digits.hidden = true;
+      // In the guide a number moves the cursor to that channel; on live TV it tunes.
+      if (guide.isOpen) {
+        if (!guide.jump(n)) flash(`No channel ${n}`);
+        return;
+      }
       const i = channels.findIndex((c) => c.number === n);
       if (i >= 0) tune(i);
       else flash(`No channel ${n}`);
@@ -361,6 +366,7 @@ async function showLive(s: Session) {
       return renderDialog();
     }
     if (guide.isOpen) {
+      if (key === 'digit') return digit(d!);
       guide.handle(key);
       return;
     }

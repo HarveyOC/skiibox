@@ -157,6 +157,19 @@ export class Guide {
     return true;
   }
 
+  /** Moves the cursor to a channel number, switching to All Channels if this tab hasn't got it. */
+  jump(n: number): boolean {
+    if (!this.all.some((c) => c.number === n)) return false;
+    if (!this.channels.some((c) => c.number === n)) {
+      this.tab = 0;
+      this.filter();
+    }
+    this.onTabs = false;
+    this.moveRow(this.channels.findIndex((c) => c.number === n) - this.row);
+    this.render();
+    return true;
+  }
+
   private moveRow(d: number) {
     this.row = Math.max(0, Math.min(this.channels.length - 1, this.row + d));
     if (this.row < this.top) this.top = this.row;

@@ -2,7 +2,7 @@ import type { Channel, ScreenSettings as Screen } from '@skiibox/shared';
 import { NumberInput } from './NumberInput';
 
 export const DEFAULT_SCREEN: Screen = {
-  watermark: { corner: 'tr', size: 7, opacity: 70, showDuringIdents: false },
+  watermark: { corner: 'tr', size: 10, opacity: 70, showDuringIdents: false },
   overlayBumper: { enabled: false, secondsBeforeEnd: 120, showFor: 15 },
   cue: { enabled: false, secondsBeforeEnd: 10, style: 'ticker' },
   offline: { message: "We'll be back at {time}", background: 'random', textColour: '#ffffff' },

@@ -329,7 +329,7 @@ export class ChannelPlayer {
       const st = this.cue.style;
       st.left = st.right = st.top = st.bottom = '';
       st[side] = '4%';
-      if (w.corner.startsWith('t')) st.top = '1.5%';
+      if (w.corner.startsWith('t')) st.top = '0';
       else st.bottom = `${5 + w.size + 1}%`;
       this.window(this.cue, item.end - s.cue.secondsBeforeEnd * 1000, item.end);
     }

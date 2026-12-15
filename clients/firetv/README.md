@@ -4,7 +4,7 @@
 
 Remote: Up/Down change channel, Select opens the guide, Back closes the guide or asks to exit. The Menu (☰) button also opens the guide, and remotes with Guide or CH+/CH− buttons work too. On the "Connecting…" screen, press Select to change the server address.
 
-Playback: Fire TV tries direct play first. If the file won't play in Fire TV's built-in browser engine (common with MKV files or AC3/DTS audio), it asks Jellyfin for a transcode instead, like the web player. webOS stays direct play only.
+Playback: Fire TV tries direct play first. If the file won't play in Fire TV's built-in browser engine (common with MKV files or AC3/DTS audio), it asks Jellyfin for a transcode instead, like the web player.
 
 ## 1. Let the Fire TV reach skiibox
 

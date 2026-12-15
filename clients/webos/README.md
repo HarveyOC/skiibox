@@ -79,5 +79,5 @@ To test it now: `Start-ScheduledTask "skiibox Dev Mode renew"`, then check `%LOC
 
 - **"Couldn't reach …"**: check the firewall rule and that Docker Desktop is running. The address must be the PC's LAN IP, not `localhost`.
 - **`ares-install` fails with authentication errors**: Key Server must be on in the Developer Mode app; run `ares-novacom --device tv --getkey` again.
-- **A programme says "This can't play right now"**: the TV can't direct-play that file's format. The TV app doesn't use Jellyfin transcoding.
+- **A programme says "This can't play right now"**: neither direct play nor the Jellyfin transcode fallback worked. Check the Jellyfin dashboard for transcoding errors.
 - **Debugging**: `ares-inspect --device tv --app com.skiibox.tv --open` opens Chrome DevTools for the app.

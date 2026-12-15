@@ -494,10 +494,9 @@ function tag(name: string, text: string) {
   return e;
 }
 
+/** What viewers see for a programme: the show's name, or the title of a movie or track. */
 export function label(i: ScheduleItem) {
-  if (!i.seriesName) return i.title;
-  const se = i.season != null && i.episode != null ? ` S${i.season}E${i.episode}` : '';
-  return `${i.seriesName}${se}: ${i.title}`;
+  return i.seriesName || i.title;
 }
 
 const clock = (t: number) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });

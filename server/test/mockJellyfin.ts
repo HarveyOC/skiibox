@@ -103,6 +103,11 @@ export async function startMockJellyfin() {
     return rest;
   });
 
+  app.get('/Users', async (req, reply) => {
+    if (tokenOf(req.headers.authorization) !== API_KEY && !userByToken(tokenOf(req.headers.authorization))?.Policy.IsAdministrator) return reply.code(403).send();
+    return Object.values(USERS).map(({ token, ...u }) => u);
+  });
+
   app.get('/UserViews', async () => ({ Items: items.filter((i) => i.ParentId === 'root') }));
 
   app.get('/Items', async (req) => {
@@ -112,7 +117,8 @@ export async function startMockJellyfin() {
       const ids = q.Ids.split(',');
       out = out.filter((i) => ids.includes(i.Id));
     }
-    if (q.ParentId && LINKS[q.ParentId] && q.Recursive !== 'true') out = out.filter((i) => LINKS[q.ParentId].includes(i.Id));
+    // Like Jellyfin, collection members only list when the query names a user.
+    if (q.ParentId && LINKS[q.ParentId] && q.Recursive !== 'true') out = q.userId ? out.filter((i) => LINKS[q.ParentId].includes(i.Id)) : [];
     else if (q.ParentId) out = out.filter((i) => (q.Recursive === 'true' ? isUnder(i, q.ParentId) : i.ParentId === q.ParentId));
     if (q.IncludeItemTypes) {
       const types = q.IncludeItemTypes.split(',');

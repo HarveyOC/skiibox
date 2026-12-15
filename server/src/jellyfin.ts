@@ -130,9 +130,24 @@ export class Jellyfin {
     });
   }
 
+  /**
+   * Jellyfin only lists a collection's or playlist's members when the query names a user, so the server
+   * reads them as the first administrator (they can see the whole library).
+   */
+  private libraryUser?: Promise<string | undefined>;
+  private libraryUserId(): Promise<string | undefined> {
+    this.libraryUser ??= this.request<{ Id: string; Policy?: { IsAdministrator?: boolean; IsDisabled?: boolean } }[]>('/Users', this.apiKey)
+      .then((users) => (users.find((u) => u.Policy?.IsAdministrator && !u.Policy?.IsDisabled) ?? users[0])?.Id)
+      .catch((err) => {
+        this.libraryUser = undefined;
+        throw err;
+      });
+    return this.libraryUser;
+  }
+
   /** Direct children of a folder or collection, any type. */
-  children(parentId: string): Promise<JfItem[]> {
-    return this.items({ ParentId: parentId, SortBy: 'SortName' });
+  async children(parentId: string): Promise<JfItem[]> {
+    return this.items({ ParentId: parentId, SortBy: 'SortName', userId: await this.libraryUserId() });
   }
 
   /** Collections (BoxSets), for auto channels. */
@@ -141,8 +156,8 @@ export class Jellyfin {
   }
 
   /** Playlist entries in playlist order. */
-  playlistItems(playlistId: string): Promise<JfItem[]> {
-    return this.items({ ParentId: playlistId, IncludeItemTypes: MEDIA_TYPES });
+  async playlistItems(playlistId: string): Promise<JfItem[]> {
+    return this.items({ ParentId: playlistId, IncludeItemTypes: MEDIA_TYPES, userId: await this.libraryUserId() });
   }
 
   /** One item with its description. */

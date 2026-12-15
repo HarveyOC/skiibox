@@ -74,7 +74,10 @@ export class Store {
   constructor(dataDir: string) {
     fs.mkdirSync(dataDir, { recursive: true });
     this.db = new Database(path.join(dataDir, 'skiibox.db'));
-    this.db.pragma('journal_mode = WAL');
+    // One process owns the database. Exclusive locking keeps SQLite off shared memory (mmap), which
+    // crashes with SIGBUS on Windows/Docker Desktop bind mounts. A rollback journal avoids -shm files too.
+    this.db.pragma('locking_mode = EXCLUSIVE');
+    this.db.pragma('journal_mode = DELETE');
     this.db.exec(`
       CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS channels (

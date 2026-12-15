@@ -14,8 +14,8 @@ export type SortMode =
 
 export type Balance = 'off' | 'count' | 'runtime';
 
-/** Minutes between alignment marks: 60 = :00, 30 = :00/:30, 15 = quarter hours, 0 = none. */
-export type Alignment = 0 | 15 | 30 | 60;
+/** Minutes between alignment marks: 60 = :00, 30 = :00/:30, 15 = quarter hours, 5 = every 5 minutes, 0 = none. */
+export type Alignment = 0 | 5 | 15 | 30 | 60;
 
 export type IdentPosition = 'none' | 'start' | 'end' | 'both';
 
@@ -105,7 +105,7 @@ export interface BreakSettings {
   /** Jellyfin tags on items in the ads library. */
   adCategories: string[];
   identPosition: IdentPosition;
-  /** Full-screen "coming up next" bumper length. 0 = off, otherwise 10–30. */
+  /** Full-screen "coming up next" bumper length, 0 = off, otherwise up to 45 seconds. With alignment it shrinks to fit the gap. */
   bumperSeconds: number;
 }
 

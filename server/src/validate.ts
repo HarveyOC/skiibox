@@ -33,7 +33,7 @@ const SORT_MODES: SortMode[] = [
   'playlist',
 ];
 const BALANCES: Balance[] = ['off', 'count', 'runtime'];
-const ALIGNMENTS: Alignment[] = [0, 15, 30, 60];
+const ALIGNMENTS: Alignment[] = [0, 5, 15, 30, 60];
 const IDENT_POSITIONS: IdentPosition[] = ['none', 'start', 'end', 'both'];
 
 function oneOf<T>(v: unknown, allowed: T[], fallback: T, name: string): T {
@@ -237,8 +237,8 @@ export function channelConfig(body: any): ChannelConfig {
   const name = String(body.name ?? '').trim();
   if (!name) throw new ValidationError('name is required');
   const b = body.breaks ?? {};
-  const bumper = int(b.bumperSeconds, 0, 30, 0, 'breaks.bumperSeconds');
-  if (bumper > 0 && bumper < 10) throw new ValidationError('breaks.bumperSeconds must be 0 or 10 to 30');
+  const bumper = int(b.bumperSeconds, 0, 45, 0, 'breaks.bumperSeconds');
+  if (bumper > 0 && bumper < 10) throw new ValidationError('breaks.bumperSeconds must be 0 or 10 to 45');
   return {
     number: int(body.number ?? null, 1, 9999, 0, 'number'),
     name,

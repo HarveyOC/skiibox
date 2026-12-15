@@ -165,8 +165,8 @@ describe('breaks', () => {
     for (const p of rows.filter((r) => r.kind === 'programme')) expect(p.start % (30 * MIN)).toBe(0);
     const brk = rows.slice(1, rows.findIndex((r, i) => i > 0 && r.kind === 'programme'));
     expect(brk[0].kind).toBe('ident');
-    expect(brk[brk.length - 1].kind).toBe('bumper');
-    expect(brk[brk.length - 2].kind).toBe('ident');
+    expect(brk[brk.length - 1].kind).toBe('ident');
+    expect(brk[brk.length - 2].kind).toBe('bumper');
     const adIds = brk.filter((r) => r.kind === 'ad').map((r) => r.jellyfinId);
     expect(new Set(adIds).size).toBe(adIds.length);
   });
@@ -189,6 +189,40 @@ describe('breaks', () => {
     expect(nextMark(T0, 30)).toBe(T0);
     expect(nextMark(T0 + 1, 15)).toBe(T0 + 15 * MIN);
     expect(nextMark(T0 + 31 * MIN, 60)).toBe(T0 + 60 * MIN);
+  });
+});
+
+describe('5-minute starts', () => {
+  const c = cfg({ breaks: { enabled: true, alignment: 5, adsPerBreak: 3, adCategories: [], identPosition: 'both', bumperSeconds: 45 } });
+  const id5 = { id: 'i', name: 'i', file: 'i.mp4', durationMs: 5000 };
+  const ads30 = Array.from({ length: 20 }, (_, i) => ({ id: `ad${i}`, name: `ad${i}`, type: 'Video', runtimeMs: 30_000, seriesName: null, season: null, episode: null }));
+  const odd = (ms: number): Group => ({ key: 'A', name: 'A', kind: 'show', weight: 50, items: [ep('A', 1, ms), ep('A', 2, ms)] });
+
+  it('stretches the bumper so the end ident finishes on the 5-minute mark', () => {
+    const { rows } = run(c, [odd(21 * MIN + 10_000)], 1, { ads: ads30, idents: [id5] });
+    expectContiguous(rows);
+    const next = rows.findIndex((r, i) => i > 0 && r.kind === 'programme');
+    expect(rows[next].start).toBe(T0 + 25 * MIN);
+    const brk = rows.slice(1, next);
+    expect(brk.map((r) => r.kind)).toEqual(['ident', ...brk.slice(1, -2).map(() => 'ad'), 'bumper', 'ident']);
+    const bumper = brk[brk.length - 2];
+    expect(bumper.end - bumper.start).toBeLessThanOrEqual(45_000);
+    expect(bumper.end - bumper.start).toBeGreaterThan(0);
+  });
+
+  it('moves to the next mark when the gap is under a minute', () => {
+    const { rows } = run(c, [odd(4 * MIN + 30_000)], 1, { ads: ads30, idents: [id5] });
+    const next = rows.findIndex((r, i) => i > 0 && r.kind === 'programme');
+    expect(rows[next].start).toBe(T0 + 10 * MIN);
+  });
+
+  it('uses standby when ads and the longest bumper leave time over', () => {
+    const { rows } = run(c, [odd(22 * MIN)], 1, { ads: [], idents: [id5] });
+    const next = rows.findIndex((r, i) => i > 0 && r.kind === 'programme');
+    expect(rows[next].start).toBe(T0 + 25 * MIN);
+    const bumper = rows.find((r) => r.kind === 'bumper')!;
+    expect(bumper.end - bumper.start).toBe(45_000);
+    expect(rows.some((r) => r.kind === 'standby')).toBe(true);
   });
 });
 

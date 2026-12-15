@@ -256,6 +256,7 @@ export function ChannelEditor({ channelId }: { channelId: string | null }) {
                 <option value={60}>The hour (:00)</option>
                 <option value={30}>The half hour (:00, :30)</option>
                 <option value={15}>The quarter hour (:00, :15, :30, :45)</option>
+                <option value={5}>Every 5 minutes (:00, :05, :10…)</option>
                 <option value={0}>No alignment</option>
               </select>
             </label>
@@ -275,15 +276,15 @@ export function ChannelEditor({ channelId }: { channelId: string | null }) {
               </select>
             </label>
             <label>
-              Full-screen bumper (seconds, 0 = off)
+              {cfg.breaks.alignment ? '"Coming up next" bumper, up to (seconds, 0 = off)' : '"Coming up next" bumper (seconds, 0 = off)'}
               <input
                 type="number"
                 min={0}
-                max={30}
+                max={45}
                 value={cfg.breaks.bumperSeconds}
                 onChange={(e) => {
                   const v = Number(e.target.value);
-                  setBreaks({ bumperSeconds: v <= 0 ? 0 : Math.min(30, Math.max(10, v)) });
+                  setBreaks({ bumperSeconds: v <= 0 ? 0 : Math.min(45, Math.max(10, v)) });
                 }}
               />
             </label>

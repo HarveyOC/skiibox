@@ -28,31 +28,39 @@ function row(kind: NewScheduleRow['kind'], start: number, durationMs: number, ex
   };
 }
 
+/** A break shorter than this moves the next programme to the following mark. */
+export const MIN_BREAK_MS = 60_000;
+
 /**
  * Plans the break that follows a programme ending at `t`:
- * start ident, ads, filler, end ident, full-screen bumper. Returns contiguous rows.
+ * start ident, ads, filler, "coming up next" bumper, end ident. Returns contiguous rows.
+ * With alignment, ads fill most of the gap and the bumper stretches or shrinks (up to the channel's
+ * bumper length) so the end ident finishes exactly on the mark.
  */
 export function planBreak(t: number, cfg: BreakSettings, idents: Ident[], ads: EngineItem[], rng: Rng): NewScheduleRow[] {
   if (!cfg.enabled) return [];
   const pickIdent = () => (idents.length ? idents[randInt(rng, idents.length)] : null);
   const startIdent = cfg.identPosition === 'start' || cfg.identPosition === 'both' ? pickIdent() : null;
   const endIdent = cfg.identPosition === 'end' || cfg.identPosition === 'both' ? pickIdent() : null;
-  const bumperMs = Math.max(0, cfg.bumperSeconds) * 1000;
-  const fixed = (startIdent?.durationMs ?? 0) + (endIdent?.durationMs ?? 0) + bumperMs;
+  const maxBumperMs = Math.max(0, cfg.bumperSeconds) * 1000;
+  const identsMs = (startIdent?.durationMs ?? 0) + (endIdent?.durationMs ?? 0);
 
   let chosen: EngineItem[] = [];
   let leftover = 0;
+  let bumperMs = maxBumperMs;
   const pool = shuffle(ads.filter((a) => a.runtimeMs > 0), rng);
   if (cfg.alignment > 0) {
-    const gap = nextMark(t + fixed, cfg.alignment) - t - fixed;
-    let remaining = gap;
+    const mark = nextMark(t + Math.max(MIN_BREAK_MS, identsMs), cfg.alignment);
+    let remaining = mark - t - identsMs;
     for (const ad of pool) {
       if (ad.runtimeMs <= remaining) {
         chosen.push(ad);
         remaining -= ad.runtimeMs;
       }
     }
-    leftover = remaining;
+    // The bumper takes what the ads leave, up to its length; anything more is filler.
+    bumperMs = Math.min(remaining, maxBumperMs);
+    leftover = remaining - bumperMs;
   } else {
     chosen = pool.slice(0, Math.min(10, Math.max(1, cfg.adsPerBreak)));
   }
@@ -77,7 +85,7 @@ export function planBreak(t: number, cfg: BreakSettings, idents: Ident[], ads: E
   }
   if (leftover > 0) push(row('standby', cur, leftover, { title: 'Standby' }));
 
-  if (endIdent) push(identRow(endIdent));
   if (bumperMs > 0) push(row('bumper', cur, bumperMs, { title: 'Coming up next' }));
+  if (endIdent) push(identRow(endIdent));
   return rows;
 }

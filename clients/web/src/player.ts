@@ -80,6 +80,10 @@ export class ChannelPlayer {
   private skewMs = 0;
   /** How far behind (positive, after a pause) or ahead (negative, after skipping) of the schedule this viewer is. */
   private lagMs = 0;
+  /** The part of lagMs caused by ads and idents loading or buffering, won back at the next bumper. */
+  private catchUpMs = 0;
+  /** When the current ad or ident started loading or stalled; its wait is added to the lag once it plays. */
+  private stalledAt: number | null = null;
   private pausedAt: number | null = null;
   private hls: Hls | null = null;
   private transcodeSession: string | null = null;
@@ -141,6 +145,24 @@ export class ChannelPlayer {
     this.el.append(this.video, this.radio.el, this.card, this.logo, this.strip, this.cue, this.pauseIcon);
     this.video.addEventListener('error', () => void this.fallback());
     this.video.addEventListener('ended', () => this.blank());
+    // Ads and idents play in full: time spent loading or buffering puts this viewer behind the schedule.
+    this.video.addEventListener('waiting', () => {
+      if (this.stalledAt === null && this.inFull() && !this.paused) this.stalledAt = this.wall();
+    });
+    this.video.addEventListener('playing', () => {
+      if (this.stalledAt === null) return;
+      const waited = this.wall() - this.stalledAt;
+      this.stalledAt = null;
+      if (!this.inFull() || waited <= 0) return;
+      this.lagMs += waited;
+      this.catchUpMs += waited;
+      clearTimeout(this.timer);
+      this.timer = window.setTimeout(() => this.refresh(), Math.max(0, this.item!.end - this.now()));
+    });
+  }
+
+  private inFull() {
+    return this.item?.kind === 'ad' || this.item?.kind === 'ident';
   }
 
   /** Server time, corrected for this device's clock. */
@@ -157,6 +179,7 @@ export class ChannelPlayer {
     this.channel = channel;
     // Changing channel rejoins the shared schedule.
     this.lagMs = 0;
+    this.catchUpMs = 0;
     this.pausedAt = null;
     this.pauseIcon.hidden = true;
     this.logo.src = channel.assets.overlayLogo ?? channel.logoUrl ?? '';
@@ -257,7 +280,9 @@ export class ChannelPlayer {
     const ch = this.channel!;
     this.item = item;
     this.np = np;
+    this.stalledAt = null;
     const next = np.upcoming[0];
+    this.catchUp(item);
     // Move on when this item ends; with nothing scheduled, check again when the next thing starts (or in a minute).
     const until = item ? item.end : (next?.start ?? this.now() + 60_000);
     this.timer = window.setTimeout(() => this.refresh(), Math.max(0, until - this.now()));
@@ -313,6 +338,20 @@ export class ChannelPlayer {
     }
     this.scheduleOverlays(np);
     void this.showSubs();
+  }
+
+  /**
+   * Wins back time lost to slow-loading ads: the bumper is shortened (keeping at least 3 seconds of it).
+   * With no bumper the programme starts a little late, unless the delay has grown past 30 seconds.
+   * Going off air drops the delay too.
+   */
+  private catchUp(item: ScheduleItem | null) {
+    if (this.catchUpMs <= 0 || !item) return;
+    let skip = 0;
+    if (item.kind === 'bumper') skip = Math.min(this.catchUpMs, Math.max(0, item.end - 3000 - this.now()));
+    else if (item.kind === 'offline' || (item.kind === 'programme' && this.catchUpMs > 30_000)) skip = this.catchUpMs;
+    this.lagMs -= skip;
+    this.catchUpMs -= skip;
   }
 
   /** What this viewer is watching right now (their own point in the schedule). */
@@ -476,6 +515,7 @@ export class ChannelPlayer {
 
   private playUrl(url: string, offsetMs: number) {
     this.clearVideo();
+    if (this.inFull()) this.stalledAt = this.wall();
     this.card.replaceChildren();
     this.card.hidden = true;
     this.video.hidden = false;

@@ -148,6 +148,30 @@ describe('sort modes', () => {
     expect(movies.length).toBeLessThanOrEqual(1);
   });
 
+  it('alternates shows and films, reusing films once all have played', () => {
+    const groups = [movie('m1'), movie('m2'), show('A', 10), show('B', 10)];
+    const { progs } = run(cfg({ sortMode: 'cyclic', alternate: { enabled: true, shows: 2, films: 1 } }), groups, 16, { seed: 5 });
+    const kinds = progs.slice(0, 12).map((p) => (p.jellyfinId!.startsWith('m') ? 'F' : 'S')).join('');
+    expect(kinds).toBe('SSFSSFSSFSSF');
+    // Only two films: they come round again rather than the films stopping.
+    expect(progs.filter((p) => p.jellyfinId!.startsWith('m')).length).toBeGreaterThan(2);
+  });
+
+  it('splits a mixed collection between the shows and films sides', () => {
+    const mixed: Group = { key: 'C', name: 'C', kind: 'collection', weight: 50, items: [...movie('mx').items, ep('E', 1), ep('E', 2)] };
+    const { progs } = run(cfg({ sortMode: 'random', alternate: { enabled: true, shows: 2, films: 2 } }), [mixed], 10, { seed: 2 });
+    const kinds = progs.slice(0, 8).map((p) => (p.jellyfinId === 'mx' ? 'F' : 'S')).join('');
+    expect(kinds).toBe('SSFFSSFF');
+  });
+
+  it('alternating stops films for the day at the daily limit', () => {
+    const groups = [movie('m1'), movie('m2'), show('A', 50)];
+    const { progs } = run(cfg({ sortMode: 'cyclic', maxMoviesPerDay: 1, alternate: { enabled: true, shows: 1, films: 1 } }), groups, 5, { seed: 1 });
+    const today = progs.filter((p) => p.start < Date.UTC(2026, 11, 15));
+    expect(today.filter((p) => p.jellyfinId!.startsWith('m')).length).toBe(1);
+    expect(today.length).toBeGreaterThan(3);
+  });
+
   it('weights favour heavier shows', () => {
     const { progs } = run(cfg({ sortMode: 'random' }), [show('A', 500, 100), show('B', 500, 1)], 100, { seed: 7 });
     const a = progs.filter((p) => p.groupKey === 'A').length;

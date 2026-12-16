@@ -38,6 +38,8 @@ export interface EngineState {
   playlist: { seed: number; idx: number } | null;
   movies: { day: string; count: number };
   lastKey: string | null;
+  /** Alternating shows and films: which side is on and how many more it plays. */
+  alt?: { films: boolean; left: number };
 }
 
 export const emptyState = (): EngineState => ({

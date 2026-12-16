@@ -44,6 +44,7 @@ const blank = (): ChannelConfig => ({
   includeSpecials: false,
   balance: 'off',
   maxMoviesPerDay: null,
+  alternate: { enabled: false, shows: 2, films: 2 },
   content: [],
   breaks: { enabled: true, alignment: 5, adsPerBreak: 3, adCategories: [], identPosition: 'both', bumperSeconds: 45, bumperMinSeconds: 15, minGap: { mode: 'minutes', minutes: 45, programmes: 2 } },
 });
@@ -231,6 +232,26 @@ export function ChannelEditor({ channelId }: { channelId: string | null }) {
           Max movies per day (blank = no limit)
           <NumberInput optional min={0} max={100} value={cfg.maxMoviesPerDay} onChange={(v) => set({ maxMoviesPerDay: v })} />
         </label>
+        <label className="inline">
+          <input
+            type="checkbox"
+            checked={!!cfg.alternate?.enabled}
+            onChange={(e) => set({ alternate: { shows: 2, films: 2, ...cfg.alternate, enabled: e.target.checked } })}
+          />{' '}
+          Alternate shows and films
+        </label>
+        {cfg.alternate?.enabled && (
+          <>
+            <label>
+              Shows in a row
+              <NumberInput min={1} max={50} value={cfg.alternate.shows} onChange={(v) => set({ alternate: { ...cfg.alternate!, shows: v } })} />
+            </label>
+            <label>
+              Films in a row (random)
+              <NumberInput min={1} max={50} value={cfg.alternate.films} onChange={(v) => set({ alternate: { ...cfg.alternate!, films: v } })} />
+            </label>
+          </>
+        )}
         <label className="inline">
           <input type="checkbox" checked={cfg.includeSpecials} onChange={(e) => set({ includeSpecials: e.target.checked })} /> Include specials (season 0)
         </label>

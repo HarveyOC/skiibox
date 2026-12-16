@@ -254,6 +254,11 @@ export function channelConfig(body: any): ChannelConfig {
     includeSpecials: !!body.includeSpecials,
     balance: oneOf(body.balance, BALANCES, 'off', 'balance'),
     maxMoviesPerDay: body.maxMoviesPerDay == null ? null : int(body.maxMoviesPerDay, 0, 100, 0, 'maxMoviesPerDay'),
+    alternate: {
+      enabled: !!body.alternate?.enabled,
+      shows: int(body.alternate?.shows, 1, 50, 2, 'alternate.shows'),
+      films: int(body.alternate?.films, 1, 50, 2, 'alternate.films'),
+    },
     content: content(body.content),
     breaks: {
       enabled: !!b.enabled,

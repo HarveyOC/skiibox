@@ -62,7 +62,7 @@ class Builder {
     if (!p) {
       const { cfg, rng, recent, tz } = this.input;
       const groups = this.input.pools?.get(pool) ?? [];
-      p = new Picker({ ...cfg, sortMode }, groups, (this.state.subs[pool] ??= emptyState()), rng, recent, tz);
+      p = new Picker({ ...cfg, sortMode, alternate: undefined }, groups, (this.state.subs[pool] ??= emptyState()), rng, recent, tz);
       this.subs.set(pool, p);
     }
     return p;

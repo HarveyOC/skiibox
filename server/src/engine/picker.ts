@@ -8,7 +8,7 @@ export const REPEAT_WINDOW_MS = 7 * DAY;
 /** Tries before giving up on finding a programme that fits a gap. */
 const FIT_TRIES = 6;
 
-type Cfg = Pick<ChannelConfig, 'sortMode' | 'blockSize' | 'episodeStart' | 'balance' | 'maxMoviesPerDay'>;
+type Cfg = Pick<ChannelConfig, 'sortMode' | 'blockSize' | 'episodeStart' | 'balance' | 'maxMoviesPerDay' | 'alternate'>;
 
 export interface Choice {
   item: EngineItem;
@@ -24,6 +24,12 @@ const CYCLIC_MODES = new Set(['cyclic', 'blockCyclic', 'marathonCyclic', 'roundR
 export class Picker {
   private byKey: Map<string, Group>;
   private at = 0;
+  /** Sort mode for the current pick: the channel's, or random for films when alternating. */
+  private mode: Cfg['sortMode'] = 'random';
+
+  /** Alternating shows and films: each side's groups. Null when the channel doesn't alternate. */
+  private sides: { shows: Group[]; films: Group[] } | null = null;
+  private all: Group[];
 
   constructor(
     private cfg: Cfg,
@@ -34,6 +40,25 @@ export class Picker {
     private tz: Tz,
   ) {
     this.groups = groups.filter((g) => g.items.length > 0);
+    if (cfg.alternate?.enabled) {
+      // A film is a Jellyfin movie. A collection holding both is split in two, one part for each side.
+      const shows: Group[] = [];
+      const films: Group[] = [];
+      for (const g of this.groups) {
+        const f = g.items.filter((i) => i.type === 'Movie');
+        if (f.length === g.items.length) films.push(g);
+        else if (!f.length) shows.push(g);
+        else {
+          shows.push({ ...g, items: g.items.filter((i) => i.type !== 'Movie') });
+          films.push({ ...g, key: `${g.key}#films`, items: f });
+        }
+      }
+      if (shows.length && films.length) {
+        this.sides = { shows, films };
+        this.groups = [...shows, ...films];
+      }
+    }
+    this.all = this.groups;
     this.byKey = new Map(this.groups.map((g) => [g.key, g]));
   }
 
@@ -56,6 +81,38 @@ export class Picker {
     const day = this.tz.dayKey(at);
     if (s.movies.day !== day) s.movies = { day, count: 0 };
 
+    // Alternating: work from one side's groups at a time. Films stop for the day at the daily limit.
+    let films = false;
+    if (this.sides) {
+      const alt = (s.alt ??= { films: false, left: this.cfg.alternate!.shows });
+      const max = this.cfg.maxMoviesPerDay;
+      if (alt.films && max != null && s.movies.count >= max) Object.assign(alt, { films: false, left: this.cfg.alternate!.shows });
+      films = alt.films;
+    }
+    let pick = this.pickSide(at, maxMs, films);
+    if (!pick && this.sides) {
+      // Nothing on this side can air now: try the other, and start its turn.
+      pick = this.pickSide(at, maxMs, !films);
+      if (pick) Object.assign(s.alt!, { films: !films, left: films ? this.cfg.alternate!.shows : this.cfg.alternate!.films });
+    }
+    this.groups = this.all;
+    if (!pick) return null;
+    if (this.sides) {
+      const alt = s.alt!;
+      if (--alt.left <= 0) Object.assign(alt, { films: !alt.films, left: alt.films ? this.cfg.alternate!.shows : this.cfg.alternate!.films });
+    }
+
+    s.lastKey = pick.group.key;
+    if (pick.group.kind === 'movie' || pick.item.type === 'Movie') s.movies.count++;
+    this.recent.set(pick.item.id, at);
+    return pick;
+  }
+
+  /** A programme from all groups, or with alternating on, from the shows (in the sort mode) or films (random). */
+  private pickSide(at: number, maxMs: number, films: boolean): Choice | null {
+    const s = this.state;
+    if (this.sides) this.groups = films ? this.sides.films : this.sides.shows;
+    this.mode = this.sides && films ? 'random' : this.cfg.sortMode;
     let pick: Choice | null = null;
     for (let i = 0; i < FIT_TRIES && !pick; i++) {
       const snap = structuredClone(s);
@@ -72,10 +129,6 @@ export class Picker {
       if (!fits.length) return null;
       pick = fits[randInt(this.rng, fits.length)];
     }
-
-    s.lastKey = pick.group.key;
-    if (pick.group.kind === 'movie') s.movies.count++;
-    this.recent.set(pick.item.id, at);
     return pick;
   }
 
@@ -108,7 +161,7 @@ export class Picker {
 
   private pickFor(at: number): Choice | null {
     const s = this.state;
-    const mode = this.cfg.sortMode;
+    const mode = this.mode;
     const inOrder = CYCLIC_MODES.has(mode);
     switch (mode) {
       case 'random': {
@@ -210,7 +263,7 @@ export class Picker {
     let pool = ok.filter((g) => this.movieAllowed(g));
     if (pool.length === 0) pool = ok;
     if (preferChange && pool.length > 1) pool = pool.filter((g) => g.key !== this.state.lastKey);
-    const balance = CYCLIC_MODES.has(this.cfg.sortMode) ? 'off' : this.cfg.balance;
+    const balance = CYCLIC_MODES.has(this.mode) ? 'off' : this.cfg.balance;
     return weightedPick(
       pool,
       (g) => {

@@ -140,6 +140,8 @@ export interface ChannelConfig {
   includeSpecials: boolean;
   balance: Balance;
   maxMoviesPerDay: number | null;
+  /** Take turns: this many shows (in the sort mode) then this many films (random). Missing on older channels = off. */
+  alternate?: { enabled: boolean; shows: number; films: number };
   content: ContentSelection[];
   breaks: BreakSettings;
   /** Keep the whole channel inside a daily window; off air outside it. */

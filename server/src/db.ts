@@ -2,13 +2,17 @@ import Database from 'better-sqlite3';
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import type { Channel, ChannelConfig, Ident, ScheduleItem, ScheduleKind, Settings } from '@skiibox/shared';
-import type { EngineState } from './engine/types.js';
+import type { AssetSlot, Channel, ChannelSummary, UserPrefs, ChannelConfig, Ident, ScheduleItem, ScheduleKind, Settings } from '@skiibox/shared';
+import type { BuildState } from './engine/types.js';
+import { DEFAULT_SCREEN } from './themes.js';
+import { gainFor } from './loudness.js';
 
 export interface StoredChannel extends ChannelConfig {
   id: string;
   logo: string | null;
   idents: Ident[];
+  /** Stored file names by slot. */
+  assets: Partial<Record<AssetSlot, string>>;
 }
 
 export interface NewScheduleRow {
@@ -23,7 +27,7 @@ export interface NewScheduleRow {
   episode: number | null;
   groupKey: string | null;
   /** Engine state after this programme; set on programme rows only. */
-  state: EngineState | null;
+  state: BuildState | null;
 }
 
 interface ScheduleRow {
@@ -41,7 +45,30 @@ interface ScheduleRow {
   state: string | null;
 }
 
-const DEFAULT_SETTINGS: Settings = { adsLibraryId: null, buildDays: 7 };
+const CHANNEL_DEFAULTS: Partial<ChannelConfig> = {
+  kind: 'tv',
+  category: null,
+  radioDisplay: 'visualiser',
+  autoCollectionId: null,
+  hours: null,
+  timeSlots: [],
+  marathons: [],
+  blocks: [],
+  screen: DEFAULT_SCREEN,
+};
+
+export const DEFAULT_PREFS: UserPrefs = {
+  themeId: null,
+  watermark: true,
+  cueMarks: true,
+  pauseIcon: true,
+  skipAds: false,
+  skipBumpers: false,
+  favourites: [],
+  reduceMotion: false,
+};
+
+const DEFAULT_SETTINGS: Settings = { adsLibraryId: null, buildDays: 7, defaultThemeId: 'modern', themes: [], categories: [] };
 
 export class Store {
   db: Database.Database;
@@ -49,7 +76,10 @@ export class Store {
   constructor(dataDir: string) {
     fs.mkdirSync(dataDir, { recursive: true });
     this.db = new Database(path.join(dataDir, 'skiibox.db'));
-    this.db.pragma('journal_mode = WAL');
+    // One process owns the database. Exclusive locking keeps SQLite off shared memory (mmap), which
+    // crashes with SIGBUS on Windows/Docker Desktop bind mounts. A rollback journal avoids -shm files too.
+    this.db.pragma('locking_mode = EXCLUSIVE');
+    this.db.pragma('journal_mode = DELETE');
     this.db.exec(`
       CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS channels (
@@ -75,7 +105,11 @@ export class Store {
         state TEXT
       );
       CREATE INDEX IF NOT EXISTS schedule_channel_start ON schedule(channel_id, start);
+      CREATE TABLE IF NOT EXISTS user_prefs (user_id TEXT PRIMARY KEY, prefs TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS loudness (key TEXT PRIMARY KEY, lufs REAL);
     `);
+    const cols = (this.db.prepare('PRAGMA table_info(channels)').all() as { name: string }[]).map((c) => c.name);
+    if (!cols.includes('assets')) this.db.exec("ALTER TABLE channels ADD COLUMN assets TEXT NOT NULL DEFAULT '{}'");
     this.db.pragma('foreign_keys = ON');
   }
 
@@ -95,10 +129,25 @@ export class Store {
     })();
   }
 
+  // ---- Viewers ----
+
+  getPrefs(userId: string): UserPrefs {
+    const r = this.db.prepare('SELECT prefs FROM user_prefs WHERE user_id = ?').get(userId) as { prefs: string } | undefined;
+    return { ...DEFAULT_PREFS, ...(r ? JSON.parse(r.prefs) : {}) };
+  }
+
+  savePrefs(userId: string, prefs: UserPrefs) {
+    this.db
+      .prepare('INSERT INTO user_prefs (user_id, prefs) VALUES (?, ?) ON CONFLICT(user_id) DO UPDATE SET prefs = excluded.prefs')
+      .run(userId, JSON.stringify(prefs));
+  }
+
   // ---- Channels ----
 
-  private rowToChannel(r: { id: string; config: string; logo: string | null; idents: string }): StoredChannel {
-    return { ...(JSON.parse(r.config) as ChannelConfig), id: r.id, logo: r.logo, idents: JSON.parse(r.idents) };
+  private rowToChannel(r: { id: string; config: string; logo: string | null; idents: string; assets: string }): StoredChannel {
+    // Fields added after a channel was saved get their defaults.
+    const config = { ...CHANNEL_DEFAULTS, ...(JSON.parse(r.config) as ChannelConfig) };
+    return { ...config, id: r.id, logo: r.logo, idents: JSON.parse(r.idents), assets: JSON.parse(r.assets ?? '{}') };
   }
 
   listChannels(): StoredChannel[] {
@@ -133,6 +182,15 @@ export class Store {
     this.db.prepare('UPDATE channels SET idents = ? WHERE id = ?').run(JSON.stringify(idents), id);
   }
 
+  setAsset(id: string, slot: AssetSlot, file: string | null) {
+    const c = this.getChannel(id);
+    if (!c) return;
+    const assets = { ...c.assets };
+    if (file) assets[slot] = file;
+    else delete assets[slot];
+    this.db.prepare('UPDATE channels SET assets = ? WHERE id = ?').run(JSON.stringify(assets), id);
+  }
+
   deleteChannel(id: string) {
     this.db.prepare('DELETE FROM channels WHERE id = ?').run(id);
   }
@@ -140,7 +198,7 @@ export class Store {
   // ---- Schedule ----
 
   /** End of the last scheduled item, and the engine state from the last programme. */
-  scheduleTail(channelId: string): { end: number; state: EngineState | null } | null {
+  scheduleTail(channelId: string): { end: number; state: unknown } | null {
     const last = this.db
       .prepare('SELECT end FROM schedule WHERE channel_id = ? ORDER BY start DESC LIMIT 1')
       .get(channelId) as { end: number } | undefined;
@@ -204,9 +262,19 @@ export class Store {
     this.db.prepare('DELETE FROM schedule WHERE end < ?').run(t);
   }
 
+  // ---- Loudness of ads and idents ----
+
+  loudnessKeys(): Set<string> {
+    return new Set((this.db.prepare('SELECT key FROM loudness').all() as { key: string }[]).map((r) => r.key));
+  }
+
+  setLoudness(key: string, lufs: number | null) {
+    this.db.prepare('INSERT INTO loudness (key, lufs) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET lufs = excluded.lufs').run(key, lufs);
+  }
+
   itemAt(channelId: string, t: number): ScheduleItem | null {
     const r = this.db
-      .prepare('SELECT * FROM schedule WHERE channel_id = ? AND start <= ? AND end > ? ORDER BY start DESC LIMIT 1')
+      .prepare(`SELECT schedule.*, loudness.lufs FROM schedule LEFT JOIN loudness ON loudness.key = COALESCE(schedule.jellyfin_id, 'file:' || schedule.media_file) WHERE channel_id = ? AND start <= ? AND end > ? ORDER BY start DESC LIMIT 1`)
       .get(channelId, t, t) as ScheduleRow | undefined;
     return r ? toItem(r) : null;
   }
@@ -214,20 +282,20 @@ export class Store {
   itemsBetween(channelId: string, from: number, to: number, kinds?: ScheduleKind[], limit = 5000): ScheduleItem[] {
     const kindSql = kinds?.length ? ` AND kind IN (${kinds.map(() => '?').join(',')})` : '';
     const rows = this.db
-      .prepare(`SELECT * FROM schedule WHERE channel_id = ? AND end > ? AND start < ?${kindSql} ORDER BY start LIMIT ?`)
+      .prepare(`SELECT schedule.*, loudness.lufs FROM schedule LEFT JOIN loudness ON loudness.key = COALESCE(schedule.jellyfin_id, 'file:' || schedule.media_file) WHERE channel_id = ? AND end > ? AND start < ?${kindSql} ORDER BY start LIMIT ?`)
       .all(channelId, from, to, ...(kinds ?? []), limit) as ScheduleRow[];
     return rows.map(toItem);
   }
 
   itemsFrom(channelId: string, from: number, limit: number): ScheduleItem[] {
     const rows = this.db
-      .prepare('SELECT * FROM schedule WHERE channel_id = ? AND start >= ? ORDER BY start LIMIT ?')
+      .prepare(`SELECT schedule.*, loudness.lufs FROM schedule LEFT JOIN loudness ON loudness.key = COALESCE(schedule.jellyfin_id, 'file:' || schedule.media_file) WHERE channel_id = ? AND start >= ? ORDER BY start LIMIT ?`)
       .all(channelId, from, limit) as ScheduleRow[];
     return rows.map(toItem);
   }
 }
 
-function toItem(r: ScheduleRow): ScheduleItem {
+function toItem(r: ScheduleRow & { lufs?: number | null }): ScheduleItem {
   return {
     id: r.id,
     channelId: r.channel_id,
@@ -240,10 +308,18 @@ function toItem(r: ScheduleRow): ScheduleItem {
     seriesName: r.series_name,
     season: r.season,
     episode: r.episode,
+    ...(r.kind === 'ad' || r.kind === 'ident' ? { gain: gainFor(r.lufs) } : {}),
   };
 }
 
 export function toPublicChannel(c: StoredChannel): Channel {
-  const { logo, ...rest } = c;
-  return { ...rest, logoUrl: logo ? `/media/logos/${logo}` : null };
+  const { logo, assets, ...rest } = c;
+  const urls: Channel['assets'] = {};
+  for (const [k, v] of Object.entries(assets)) urls[k as AssetSlot] = `/media/assets/${v}`;
+  return { ...rest, logoUrl: logo ? `/media/logos/${logo}` : null, assets: urls };
+}
+
+export function toSummary(c: StoredChannel): ChannelSummary {
+  const p = toPublicChannel(c);
+  return { id: p.id, number: p.number, name: p.name, logoUrl: p.logoUrl, kind: p.kind, radioDisplay: p.radioDisplay, category: p.category, assets: p.assets, screen: p.screen };
 }

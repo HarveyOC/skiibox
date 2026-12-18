@@ -1,6 +1,7 @@
-import type { ChannelSummary, NowPlaying } from '@skiibox/shared';
+import type { ChannelSummary, NowPlaying, ThemeList, UserPrefs } from '@skiibox/shared';
 import { api, login, session, signOut, type Session } from './api';
 import { ChannelPlayer, label } from './player';
+import { applyTheme } from './theme';
 import './style.css';
 
 const root = document.getElementById('root')!;
@@ -30,22 +31,32 @@ function showLogin() {
 
 async function showChannels(s: Session) {
   const list = h('div', { className: 'channels' }, 'Loading…');
+  const panel = h('div', { className: 'prefs', hidden: true });
+  const settingsBtn = h('button', { className: 'link', onclick: () => (panel.hidden = !panel.hidden) }, 'Settings');
   root.replaceChildren(
-    h('header', {}, h('strong', {}, 'skiibox'), h('span', { className: 'spacer' }), s.user.name, ' ', h('button', { className: 'link', onclick: signOut }, 'Sign out')),
+    h('header', {}, h('strong', {}, 'skiibox'), h('span', { className: 'spacer' }), s.user.name, ' ', settingsBtn, ' ', h('button', { className: 'link', onclick: signOut }, 'Sign out')),
+    panel,
     list,
   );
   try {
-    const [channels, cfg] = await Promise.all([
+    const [channels, cfg, themes, prefs] = await Promise.all([
       api<ChannelSummary[]>('GET', '/api/channels'),
       api<{ jellyfinUrl: string }>('GET', '/api/client-config', undefined, false),
+      api<ThemeList>('GET', '/api/themes'),
+      api<UserPrefs>('GET', '/api/me/prefs'),
     ]);
+    renderPrefs(panel, prefs, themes);
     if (!channels.length) return list.replaceChildren('No channels yet. Add some in the admin page.');
     list.replaceChildren(
       ...channels.map((c) => {
         const b = h('button', { className: 'channel' }, h('span', { className: 'num' }, String(c.number)));
         if (c.logoUrl) b.append(h('img', { src: c.logoUrl, alt: '' }));
         b.append(h('span', {}, c.name));
-        b.onclick = () => watch(s, cfg.jellyfinUrl, c);
+        b.onclick = () => {
+          const byId = (id: string | null) => themes.themes.find((x) => x.id === id);
+          applyTheme(byId(prefs.themeId) ?? byId(themes.defaultThemeId) ?? themes.themes[0]);
+          watch(s, cfg.jellyfinUrl, c, prefs);
+        };
         return b;
       }),
     );
@@ -54,8 +65,36 @@ async function showChannels(s: Session) {
   }
 }
 
-function watch(s: Session, jellyfinUrl: string, channel: ChannelSummary) {
+/** The viewer's own settings, saved as they change. */
+function renderPrefs(panel: HTMLElement, prefs: UserPrefs, themes: ThemeList) {
+  const save = () => void api('PUT', '/api/me/prefs', prefs).catch(() => {});
+  const flag = (k: 'watermark' | 'cueMarks' | 'pauseIcon' | 'skipAds' | 'skipBumpers', text: string) => {
+    const box = h('input', { type: 'checkbox', checked: prefs[k] });
+    box.onchange = () => {
+      prefs[k] = box.checked;
+      save();
+    };
+    return h('label', {}, box, ' ', text);
+  };
+  const theme = h('select', {}, h('option', { value: '' }, 'Default'), ...themes.themes.map((t) => h('option', { value: t.id, selected: t.id === prefs.themeId }, t.name)));
+  theme.onchange = () => {
+    prefs.themeId = theme.value || null;
+    save();
+  };
+  panel.replaceChildren(
+    h('label', {}, 'Theme ', theme),
+    flag('watermark', 'Channel logo'),
+    flag('cueMarks', 'Cue marks'),
+    flag('pauseIcon', 'Pause icon'),
+    flag('skipAds', 'Skip ads'),
+    flag('skipBumpers', 'Skip "coming up next"'),
+    h('p', {}, 'Skipping puts you ahead of the channel until you change channel. Space pauses.'),
+  );
+}
+
+function watch(s: Session, jellyfinUrl: string, channel: ChannelSummary, prefs: UserPrefs) {
   const player = new ChannelPlayer({ api: (p) => api('GET', p), jellyfinUrl, token: s.token, userId: s.user.id, transcodeFallback: true });
+  player.setPrefs(prefs);
   const info = h('div', { className: 'info' }, `${channel.number}  ${channel.name}`);
   const back = h('button', { className: 'back' }, '← Channels');
   root.replaceChildren(player.el, info, back);
@@ -64,7 +103,13 @@ function watch(s: Session, jellyfinUrl: string, channel: ChannelSummary) {
     document.removeEventListener('keydown', onKey);
     void showChannels(s);
   };
-  const onKey = (e: KeyboardEvent) => e.key === 'Escape' && close();
+  const onKey = (e: KeyboardEvent) => {
+    if (e.key === 'Escape') close();
+    else if (e.key === ' ' || e.key === 'k') {
+      e.preventDefault();
+      player.togglePause();
+    }
+  };
   back.onclick = close;
   document.addEventListener('keydown', onKey);
   void player.tune(channel);

@@ -42,7 +42,8 @@ beforeAll(async () => {
       timeZone: 'Europe/London',
       topUpIntervalMs: 0,
     },
-    { logger: false, now: () => clock },
+    // ad1 is loud (-14 LUFS), the rest sit at programme level.
+    { logger: false, now: () => clock, measure: async (input) => (input.includes('/Videos/ad1/') ? -14 : -24) },
   );
   adminToken = (await req('POST', '/api/auth/login', undefined, { username: 'admin', password: 'pw' })).json().token;
   viewerToken = (await req('POST', '/api/auth/login', undefined, { username: 'viewer', password: 'pw' })).json().token;
@@ -82,6 +83,19 @@ describe('library browsing', () => {
   it('searches', async () => {
     const r = (await req('GET', '/api/library/items?search=movie', adminToken)).json();
     expect(r.map((i: any) => i.id).sort()).toEqual(['m1', 'm2']);
+  });
+  it("redirects artwork to the show's images for an episode", async () => {
+    const r = await req('GET', '/api/art/showA-s1e2/backdrop');
+    expect(r.statusCode).toBe(302);
+    expect(r.headers.location).toMatch(/\/Items\/showA\/Images\/Backdrop\?maxWidth=1280/);
+    expect((await req('GET', '/api/art/m1/logo')).headers.location).toMatch(/\/Items\/m1\/Images\/Logo/);
+    expect((await req('GET', '/api/art/m1/nope')).statusCode).toBe(404);
+    expect((await req('GET', '/api/art/missing/poster')).statusCode).toBe(404);
+  });
+  it("gives a programme's description, falling back to its show's", async () => {
+    expect((await req('GET', '/api/info/m1', viewerToken)).json()).toEqual({ overview: 'A film.', from: 'item' });
+    expect((await req('GET', '/api/info/showA-s1e2', viewerToken)).json()).toEqual({ overview: 'All about Show A.', from: 'show' });
+    expect((await req('GET', '/api/info/missing', viewerToken)).statusCode).toBe(404);
   });
 });
 
@@ -127,6 +141,14 @@ describe('channels and schedule', () => {
     const adIds = new Set(sched.filter((s) => s.kind === 'ad').map((s) => s.jellyfinId));
     expect(adIds.has('ad3')).toBe(false);
     expect(adIds.size).toBeGreaterThan(0);
+    // Ads are measured in the background; a loud one comes back turned down by 10 dB.
+    await app.loudness.idle();
+    const again: ScheduleItem[] = (await req('GET', `/api/channels/${channel.id}/schedule?from=${clock}&to=${clock + 24 * 60 * MIN}`, viewerToken)).json();
+    const ad1 = again.find((s) => s.jellyfinId === 'ad1');
+    const other = again.find((s) => s.kind === 'ad' && s.jellyfinId !== 'ad1');
+    if (ad1) expect(ad1.gain).toBeCloseTo(0.316, 2);
+    expect(other?.gain).toBe(1);
+    expect(again.find((s) => s.kind === 'programme')?.gain).toBeUndefined();
     // Programmes after the first start on :00 or :30.
     for (const p of sched.filter((s) => s.kind === 'programme').slice(1)) expect(p.start % (30 * MIN)).toBe(0);
   });
@@ -144,6 +166,9 @@ describe('channels and schedule', () => {
     const guide = (await req('GET', '/api/guide', viewerToken)).json();
     expect(guide).toHaveLength(1);
     expect(guide[0].programmes.every((p: ScheduleItem) => p.kind === 'programme')).toBe(true);
+    // Breaks are folded into the programme before them, so the guide reads back to back.
+    const progs: ScheduleItem[] = guide[0].programmes;
+    for (let i = 1; i < progs.length; i++) expect(progs[i].start).toBe(progs[i - 1].end);
   });
 
   it('rebuilds after an edit without cutting what is airing', async () => {
@@ -207,5 +232,103 @@ describe('channels and schedule', () => {
     expect((await req('GET', '/api/channels', viewerToken)).json()).toEqual([]);
     expect(fs.readdirSync(path.join(dataDir, 'idents'))).toEqual([]);
     expect(fs.readdirSync(path.join(dataDir, 'logos'))).toEqual([]);
+  });
+
+  it('makes an auto channel that follows a collection', async () => {
+    const cols = (await req('GET', '/api/library/collections', adminToken)).json();
+    expect(cols).toEqual([{ id: 'col1', name: 'Classics' }]);
+    const r = await req('POST', '/api/admin/channels', adminToken, { number: 7, name: 'Classics', autoCollectionId: 'col1', sortMode: 'random' });
+    expect(r.statusCode).toBe(201);
+    const c: Channel = r.json();
+    await app.scheduler.idle(c.id);
+    const sched: ScheduleItem[] = (await req('GET', `/api/channels/${c.id}/schedule?kinds=programme`, viewerToken)).json();
+    expect(sched.length).toBeGreaterThan(0);
+    for (const p of sched) expect(p.jellyfinId === 'm2' || p.jellyfinId!.startsWith('showB-')).toBe(true);
+  });
+
+  it('saves time slots, marathons and blocks, and builds with them', async () => {
+    const show = { itemId: 'showB', type: 'Series', name: 'Show B', weight: 50 };
+    const r = await req('POST', '/api/admin/channels', adminToken, {
+      number: 8,
+      name: 'Rules',
+      content: [{ itemId: 'showA', type: 'Series', name: 'Show A', weight: 50 }],
+      timeSlots: [{ days: [1, 2], time: 19 * 60, content: [show], end: 'natural', start: 'hard' }],
+      marathons: [{ content: [show], time: 21 * 60, repeat: { every: 'day' }, length: { kind: 'episodes', value: 2 }, startFrom: 'last' }],
+      blocks: [{ kind: 'offline', day: 1, start: 23 * 60, duration: 60 }],
+    });
+    expect(r.statusCode).toBe(201);
+    const c: Channel = r.json();
+    expect(c.timeSlots[0].id).toBeTruthy();
+    expect(c.blocks[0].content).toEqual([]);
+    await app.scheduler.idle(c.id);
+    const day = Date.UTC(2026, 11, 14);
+    const sched: ScheduleItem[] = (await req('GET', `/api/channels/${c.id}/schedule?from=${day}&to=${day + 24 * 60 * MIN}`, viewerToken)).json();
+    const at = (h: number) => sched.find((s) => s.start === day + h * 60 * MIN);
+    expect(at(19)?.jellyfinId).toMatch(/^showB-/);
+    expect(at(21)?.jellyfinId).toMatch(/^showB-/);
+    expect(at(23)?.kind).toBe('offline');
+
+    const bad = await req('POST', '/api/admin/channels', adminToken, { number: 9, name: 'Bad', timeSlots: [{ days: [1], time: 19 * 60 + 10, content: [show] }] });
+    expect(bad.statusCode).toBe(400);
+  });
+
+  it('uploads a radio image', async () => {
+    const r = await req('POST', '/api/admin/channels', adminToken, { number: 10, name: 'Radio', kind: 'radio', radioDisplay: 'image' });
+    const c: Channel = r.json();
+    const png = Buffer.from('89504e470d0a1a0a', 'hex');
+    const m = multipart('file', 'bg.png', png);
+    const up = await app.server.inject({ method: 'POST', url: `/api/admin/channels/${c.id}/assets/radioImage`, payload: m.body, headers: m.headers });
+    expect(up.statusCode).toBe(200);
+    const url = up.json().assets.radioImage;
+    expect((await app.server.inject({ method: 'GET', url })).statusCode).toBe(200);
+    const list = (await req('GET', '/api/channels', viewerToken)).json();
+    expect(list.find((x: Channel) => x.id === c.id).assets.radioImage).toBe(url);
+    const bad = multipart('file', 'x.exe', png);
+    expect((await app.server.inject({ method: 'POST', url: `/api/admin/channels/${c.id}/assets/radioImage`, payload: bad.body, headers: bad.headers })).statusCode).toBe(400);
+  });
+
+  it('serves themes and saves designer themes', async () => {
+    const t = (await req('GET', '/api/themes', viewerToken)).json();
+    expect(t.defaultThemeId).toBe('modern');
+    expect(t.themes.map((x: any) => x.id)).toEqual(['modern', 'classic']);
+    const s = (await req('GET', '/api/settings', adminToken)).json();
+    const mine = { ...t.themes[1], id: 'mine', name: 'Mine', builtIn: undefined, colours: { ...t.themes[1].colours, accent: '#ff0000' } };
+    const put = await req('PUT', '/api/settings', adminToken, { ...s, themes: [mine], defaultThemeId: 'mine' });
+    expect(put.statusCode).toBe(200);
+    const t2 = (await req('GET', '/api/themes', viewerToken)).json();
+    expect(t2.defaultThemeId).toBe('mine');
+    expect(t2.themes[2].colours.accent).toBe('#ff0000');
+    const bad = await req('PUT', '/api/settings', adminToken, { ...s, themes: [{ ...mine, colours: { accent: 'red' } }] });
+    expect(bad.statusCode).toBe(400);
+  });
+
+  it('gives channel screen settings to clients and serves now-playing at a chosen time', async () => {
+    const list = (await req('GET', '/api/channels', viewerToken)).json();
+    expect(list[0].screen.watermark.corner).toBe('tr');
+    const later = clock + 3 * 60 * MIN;
+    const np = (await req('GET', `/api/channels/${list[0].id}/now?at=${later}`, viewerToken)).json();
+    expect(np.item.start).toBeLessThanOrEqual(later);
+    expect(np.item.end).toBeGreaterThan(later);
+  });
+
+  it('keeps each viewer\'s own settings', async () => {
+    expect((await req('GET', '/api/me/prefs', viewerToken)).json()).toMatchObject({ skipAds: false, watermark: true });
+    await req('PUT', '/api/me/prefs', viewerToken, { skipAds: true, watermark: false, themeId: 'classic' });
+    expect((await req('GET', '/api/me/prefs', viewerToken)).json()).toMatchObject({ skipAds: true, watermark: false, themeId: 'classic' });
+    expect((await req('GET', '/api/me/prefs', adminToken)).json().skipAds).toBe(false);
+  });
+
+  it('pairs a phone remote by code', async () => {
+    expect((await req('POST', '/api/remote/register', undefined, {})).statusCode).toBe(401);
+    const tv = (await req('POST', '/api/remote/register', viewerToken, {})).json();
+    expect(tv.code).toMatch(/^\d{6}$/);
+    const bad = await req('POST', '/api/remote/join', undefined, { code: tv.code === '123456' ? '654321' : '123456' });
+    expect(bad.statusCode).toBe(404);
+    const ok = await req('POST', '/api/remote/join', undefined, { code: tv.code });
+    const { remote } = ok.json();
+    expect(remote).toBeTruthy();
+    expect((await req('POST', '/api/remote/send', undefined, { remote, key: 'guide' })).statusCode).toBe(204);
+    expect((await req('POST', '/api/remote/send', undefined, { remote, key: 'rm -rf' })).statusCode).toBe(400);
+    expect((await req('POST', '/api/remote/send', undefined, { remote: 'x', key: 'ok' })).statusCode).toBe(404);
   });
 });

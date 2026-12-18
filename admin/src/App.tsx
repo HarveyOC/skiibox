@@ -5,6 +5,7 @@ import { Channels } from './pages/Channels';
 import { Login } from './pages/Login';
 import { Schedule } from './pages/Schedule';
 import { SettingsPage } from './pages/Settings';
+import { Themes } from './pages/Themes';
 
 function useHash() {
   const [hash, setHash] = useState(location.hash.slice(1) || '/');
@@ -32,6 +33,7 @@ export function App() {
   let page;
   const m = /^\/channels\/([^/]+)(\/schedule)?$/.exec(route);
   if (route === '/settings') page = <SettingsPage />;
+  else if (route === '/themes') page = <Themes />;
   else if (m && m[2]) page = <Schedule channelId={m[1]} />;
   else if (m) page = <ChannelEditor channelId={m[1] === 'new' ? null : m[1]} />;
   else page = <Channels />;
@@ -42,6 +44,7 @@ export function App() {
         <strong>skiibox</strong>
         <nav>
           <a href="#/">Channels</a>
+          <a href="#/themes">Themes</a>
           <a href="#/settings">Settings</a>
         </nav>
         <span className="spacer" />

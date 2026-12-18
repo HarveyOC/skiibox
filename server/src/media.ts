@@ -9,17 +9,19 @@ import type { MultipartFile } from '@fastify/multipart';
 const run = promisify(execFile);
 
 export const IMAGE_EXT = ['.png', '.jpg', '.jpeg', '.webp', '.svg', '.gif'];
+export const AUDIO_EXT = ['.mp3', '.m4a', '.aac', '.ogg', '.opus', '.flac', '.wav'];
 export const VIDEO_EXT = ['.mp4', '.m4v', '.mkv', '.webm', '.mov', '.ts'];
 
 export class MediaStore {
   readonly logos: string;
   readonly idents: string;
+  readonly assets: string;
 
   constructor(dataDir: string) {
     this.logos = path.join(dataDir, 'logos');
     this.idents = path.join(dataDir, 'idents');
-    fs.mkdirSync(this.logos, { recursive: true });
-    fs.mkdirSync(this.idents, { recursive: true });
+    this.assets = path.join(dataDir, 'assets');
+    for (const d of [this.logos, this.idents, this.assets]) fs.mkdirSync(d, { recursive: true });
   }
 
   /** Saves an upload under a random name. Returns the stored file name. */

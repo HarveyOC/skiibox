@@ -5,7 +5,7 @@ export default defineConfig({
   build: {
     // LG webOS TVs run older Chromium builds.
     target: 'es2019',
-    rollupOptions: { input: { main: 'index.html', tv: 'tv.html' } },
+    rollupOptions: { input: { main: 'index.html', tv: 'tv.html', remote: 'remote.html' } },
   },
   server: {
     // `npm run dev` here, with the server running on 8080.

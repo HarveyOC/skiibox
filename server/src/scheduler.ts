@@ -1,10 +1,13 @@
 import type { FastifyBaseLogger } from 'fastify';
 import type { Store } from './db.js';
-import { buildSchedule, dayKeyFor } from './engine/build.js';
+import { buildSchedule } from './engine/build.js';
 import { REPEAT_WINDOW_MS } from './engine/picker.js';
-import { emptyState, type Rng } from './engine/types.js';
+import { poolKey } from './engine/plan.js';
+import { tzFor, type Tz } from './engine/time.js';
+import { type EngineItem, type Group, type Rng, toBuildState } from './engine/types.js';
+import type { Ident } from '@skiibox/shared';
 import type { Jellyfin } from './jellyfin.js';
-import { adsFor, loadAds, resolveGroups } from './library.js';
+import { adsFor, loadAds, resolveGroups, resolveSelections } from './library.js';
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -12,7 +15,10 @@ const DAY = 24 * 60 * 60 * 1000;
 export class Scheduler {
   private queue = new Map<string, Promise<void>>();
   private timer: NodeJS.Timeout | null = null;
-  private dayKey: (t: number) => string;
+  private tz: Tz;
+
+  /** Told which ads and idents a build used, so their loudness can be measured. */
+  onMedia: (ads: EngineItem[], idents: Ident[]) => void = () => {};
 
   constructor(
     private store: Store,
@@ -22,7 +28,7 @@ export class Scheduler {
     private now: () => number = Date.now,
     private rng: Rng = Math.random,
   ) {
-    this.dayKey = dayKeyFor(timeZone);
+    this.tz = tzFor(timeZone);
   }
 
   start(intervalMs: number) {
@@ -73,6 +79,16 @@ export class Scheduler {
       resolveGroups(this.jf, ch),
       ch.breaks.enabled ? loadAds(this.jf, settings.adsLibraryId) : Promise.resolve([]),
     ]);
+    const pools = new Map<string, Group[]>();
+    for (const s of ch.timeSlots) pools.set(poolKey.slot(s.id), await resolveSelections(this.jf, s.content, ch.includeSpecials));
+    for (const m of ch.marathons) {
+      // A marathon runs one show in broadcast order, even if several seasons were ticked.
+      const gs = await resolveSelections(this.jf, m.content, ch.includeSpecials);
+      const items = gs.flatMap((g) => g.items);
+      if (gs.length) pools.set(poolKey.marathon(m.id), [{ ...gs[0], items }]);
+    }
+    for (const b of ch.blocks)
+      if (b.kind === 'swap') pools.set(poolKey.swap(b.id), await resolveSelections(this.jf, b.content, ch.includeSpecials));
 
     // Re-read after the awaits: the channel may have changed meanwhile, and truncation must
     // happen against the latest schedule.
@@ -82,17 +98,20 @@ export class Scheduler {
     const from = tail && tail.end > now ? tail.end : now;
     if (from >= until) return;
 
+    const channelAds = adsFor(ads, ch.breaks.adCategories);
+    if (ch.breaks.enabled) this.onMedia(channelAds, ch.idents);
     const rows = buildSchedule({
       cfg: ch,
       groups,
-      ads: adsFor(ads, ch.breaks.adCategories),
+      pools,
+      ads: channelAds,
       idents: ch.idents,
-      state: tail?.state ?? emptyState(),
+      state: toBuildState(tail?.state),
       recent: this.store.recentProgrammes(channelId, from - REPEAT_WINDOW_MS, from),
       from,
       until,
       rng: this.rng,
-      dayKey: this.dayKey,
+      tz: this.tz,
     });
     if (!rows.length) {
       this.log.warn({ channelId }, 'channel has no playable content');

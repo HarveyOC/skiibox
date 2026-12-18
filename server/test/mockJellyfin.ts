@@ -16,6 +16,7 @@ interface Item {
   ParentIndexNumber?: number;
   IndexNumber?: number;
   Tags?: string[];
+  Overview?: string;
 }
 
 export function library(): Item[] {
@@ -23,10 +24,12 @@ export function library(): Item[] {
     { Id: 'tv', Name: 'TV Shows', Type: 'CollectionFolder', ParentId: 'root', IsFolder: true },
     { Id: 'films', Name: 'Movies', Type: 'CollectionFolder', ParentId: 'root', IsFolder: true },
     { Id: 'adslib', Name: 'Ads', Type: 'CollectionFolder', ParentId: 'root', IsFolder: true },
-    { Id: 'showA', Name: 'Show A', Type: 'Series', ParentId: 'tv', IsFolder: true },
+    { Id: 'showA', Name: 'Show A', Type: 'Series', ParentId: 'tv', IsFolder: true, Overview: 'All about Show A.' },
     { Id: 'showB', Name: 'Show B', Type: 'Series', ParentId: 'tv', IsFolder: true },
-    { Id: 'm1', Name: 'Movie One', Type: 'Movie', ParentId: 'films', RunTimeTicks: ticks(90 * MIN) },
+    { Id: 'm1', Name: 'Movie One', Type: 'Movie', ParentId: 'films', RunTimeTicks: ticks(90 * MIN), Overview: 'A film.' },
     { Id: 'm2', Name: 'Movie Two', Type: 'Movie', ParentId: 'films', RunTimeTicks: ticks(100 * MIN) },
+    { Id: 'cols', Name: 'Collections', Type: 'CollectionFolder', ParentId: 'root', IsFolder: true },
+    { Id: 'col1', Name: 'Classics', Type: 'BoxSet', ParentId: 'cols', IsFolder: true },
   ];
   for (const [show, seasons, eps] of [
     ['showA', [0, 1, 2], 3],
@@ -55,6 +58,9 @@ export function library(): Item[] {
   );
   return items;
 }
+
+/** Collection members: in Jellyfin these live elsewhere but list under the collection. */
+export const LINKS: Record<string, string[]> = { col1: ['showB', 'm2'] };
 
 export const USERS = {
   admin: { Id: 'u-admin', Name: 'admin', Policy: { IsAdministrator: true }, token: 'tok-admin' },
@@ -97,6 +103,11 @@ export async function startMockJellyfin() {
     return rest;
   });
 
+  app.get('/Users', async (req, reply) => {
+    if (tokenOf(req.headers.authorization) !== API_KEY && !userByToken(tokenOf(req.headers.authorization))?.Policy.IsAdministrator) return reply.code(403).send();
+    return Object.values(USERS).map(({ token, ...u }) => u);
+  });
+
   app.get('/UserViews', async () => ({ Items: items.filter((i) => i.ParentId === 'root') }));
 
   app.get('/Items', async (req) => {
@@ -106,13 +117,15 @@ export async function startMockJellyfin() {
       const ids = q.Ids.split(',');
       out = out.filter((i) => ids.includes(i.Id));
     }
-    if (q.ParentId) out = out.filter((i) => (q.Recursive === 'true' ? isUnder(i, q.ParentId) : i.ParentId === q.ParentId));
+    // Like Jellyfin, collection members only list when the query names a user.
+    if (q.ParentId && LINKS[q.ParentId] && q.Recursive !== 'true') out = q.userId ? out.filter((i) => LINKS[q.ParentId].includes(i.Id)) : [];
+    else if (q.ParentId) out = out.filter((i) => (q.Recursive === 'true' ? isUnder(i, q.ParentId) : i.ParentId === q.ParentId));
     if (q.IncludeItemTypes) {
       const types = q.IncludeItemTypes.split(',');
       out = out.filter((i) => types.includes(i.Type));
     }
     if (q.SearchTerm) out = out.filter((i) => i.Name.toLowerCase().includes(q.SearchTerm.toLowerCase()));
-    return { Items: out.map(({ ParentId, ...i }) => ({ ...i, Tags: q.Fields?.includes('Tags') ? i.Tags : undefined })) };
+    return { Items: out.map(({ ParentId, ...i }) => ({ ...i, Tags: q.Fields?.includes('Tags') ? i.Tags : undefined, Overview: q.Fields?.includes('Overview') ? i.Overview : undefined })) };
   });
 
   await app.listen({ port: 0, host: '127.0.0.1' });

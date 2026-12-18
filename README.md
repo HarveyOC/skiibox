@@ -28,6 +28,8 @@ clients/  TV and web clients (web/ is the browser player and TV interface, webos
 5. Watch channels in a browser at `http://<docker-machine-ip>:8080/watch` (any Jellyfin user).
    It direct-plays from Jellyfin and asks Jellyfin to transcode only when the browser can't play a file.
 6. On an LG TV, install the webOS app: see `clients/webos/README.md`.
+7. Phone remote: on the TV press Back, choose **Phone remote**, and scan the QR code with a phone
+   on the same Wi-Fi (or open `http://<docker-machine-ip>:8080/remote` and type the code).
 
 Settings, schedules, logos and idents are kept in `./data`.
 
@@ -35,7 +37,7 @@ Settings, schedules, logos and idents are kept in `./data`.
 | --- | --- | --- |
 | `JELLYFIN_URL` | (required) | Jellyfin base URL |
 | `JELLYFIN_API_KEY` | (required) | Used to read the library when building schedules |
-| `TZ` | system | Used for "per day" limits |
+| `TZ` | system | Time zone for time slots, marathons, weekly blocks and "per day" limits |
 | `PORT` | `8080` | |
 | `DATA_DIR` | `/data` | |
 
@@ -48,12 +50,14 @@ it to stream from Jellyfin directly.
 | Endpoint | |
 | --- | --- |
 | `GET /api/channels` | Channel list |
-| `GET /api/channels/:id/now` | Current item, offset into it (ms) and the next items |
+| `GET /api/channels/:id/now?at=` | Current item (or the item at `at`, for viewers paused or skipping ahead), offset into it (ms) and the next items |
+| `GET /api/themes` | Theme presets, designer themes and the default |
+| `GET`/`PUT /api/me/prefs` | The viewer's own settings |
 | `GET /api/channels/:id/schedule?from=&to=&kinds=` | Timeline between two epoch-ms times |
 | `GET /api/guide?from=&to=` | Programmes for every channel (EPG) |
 
 Timeline items have a `kind`: `programme` and `ad` carry a `jellyfinId` to direct-play; `ident`
-carries a `mediaUrl` on this server; `bumper` and `standby` are drawn by the client. Times are
+carries a `mediaUrl` on this server; `bumper`, `standby` and `offline` are drawn by the client. Times are
 wall-clock epoch milliseconds, so every client tuned to a channel lands at the same point.
 
 ## Develop

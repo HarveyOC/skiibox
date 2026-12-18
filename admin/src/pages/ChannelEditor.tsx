@@ -1,7 +1,14 @@
 import { useEffect, useState } from 'react';
-import type { Channel, ChannelConfig, SortMode } from '@skiibox/shared';
+import type { Channel, ChannelConfig, Settings, SortMode } from '@skiibox/shared';
 import { api, upload } from '../api';
 import { ContentPicker } from '../components/ContentPicker';
+import { Marathons } from '../components/Marathons';
+import { TimeSlots } from '../components/TimeSlots';
+import { DEFAULT_SCREEN, ScreenSettings } from '../components/ScreenSettings';
+import { WeekGrid } from '../components/WeekGrid';
+import { hhmm, toMin } from '../time';
+import { ImageSlot } from '../components/ImageSlot';
+import { NumberInput } from '../components/NumberInput';
 
 const SORT_MODES: { id: SortMode; label: string }[] = [
   { id: 'random', label: 'Random' },
@@ -21,30 +28,45 @@ const blank = (): ChannelConfig => ({
   number: 1,
   name: '',
   enabled: true,
+  kind: 'tv',
+  category: null,
+  radioDisplay: 'visualiser',
+  autoCollectionId: null,
+  hours: null,
+  timeSlots: [],
+  marathons: [],
+  blocks: [],
+  // New channels: "next" strip on, cue mark for the last 60 seconds before a break.
+  screen: { ...DEFAULT_SCREEN, overlayBumper: { ...DEFAULT_SCREEN.overlayBumper, enabled: true }, cue: { ...DEFAULT_SCREEN.cue, enabled: true, secondsBeforeEnd: 60 } },
   sortMode: 'random',
   blockSize: 2,
   episodeStart: 'first',
   includeSpecials: false,
   balance: 'off',
   maxMoviesPerDay: null,
+  alternate: { enabled: false, shows: 2, films: 2 },
   content: [],
-  breaks: { enabled: false, alignment: 30, adsPerBreak: 3, adCategories: [], identPosition: 'start', bumperSeconds: 0 },
+  breaks: { enabled: true, alignment: 5, adsPerBreak: 3, adCategories: [], identPosition: 'both', bumperSeconds: 45, bumperMinSeconds: 15, minGap: { mode: 'minutes', minutes: 45, programmes: 2 } },
 });
 
 export function ChannelEditor({ channelId }: { channelId: string | null }) {
   const [cfg, setCfg] = useState<ChannelConfig | null>(channelId ? null : blank());
   const [channel, setChannel] = useState<Channel | null>(null);
   const [categories, setCategories] = useState<{ name: string; count: number }[]>([]);
+  const [collections, setCollections] = useState<{ id: string; name: string }[]>([]);
+  const [channelCategories, setChannelCategories] = useState<string[]>([]);
   const [status, setStatus] = useState('');
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     api<{ name: string; count: number }[]>('GET', '/api/ads/categories').then(setCategories).catch(() => {});
+    api<{ id: string; name: string }[]>('GET', '/api/library/collections').then(setCollections).catch(() => {});
+    api<Settings>('GET', '/api/settings').then((s) => setChannelCategories(s.categories)).catch(() => {});
     if (channelId)
       api<Channel>('GET', `/api/admin/channels/${channelId}`)
         .then((c) => {
           setChannel(c);
-          const { id, logoUrl, idents, ...rest } = c;
+          const { id, logoUrl, idents, assets, ...rest } = c;
           setCfg(rest);
         })
         .catch((e) => setStatus(e.message));
@@ -57,6 +79,7 @@ export function ChannelEditor({ channelId }: { channelId: string | null }) {
   if (!cfg) return <p className="muted">{status || 'Loading…'}</p>;
   const set = (patch: Partial<ChannelConfig>) => setCfg({ ...cfg, ...patch });
   const setBreaks = (patch: Partial<ChannelConfig['breaks']>) => set({ breaks: { ...cfg.breaks, ...patch } });
+  const gap = cfg.breaks.minGap ?? { mode: 'off', minutes: 30, programmes: 2 };
 
   const save = async () => {
     setBusy(true);
@@ -76,10 +99,18 @@ export function ChannelEditor({ channelId }: { channelId: string | null }) {
     }
   };
 
-  const doUpload = async (kind: 'logo' | 'idents', file?: File) => {
+  const removeLogo = async () => {
+    if (channelId) setChannel(await api<Channel>('DELETE', `/api/admin/channels/${channelId}/logo`));
+  };
+
+  const removeAsset = async (slot: string) => {
+    if (channelId) setChannel(await api<Channel>('DELETE', `/api/admin/channels/${channelId}/assets/${slot}`));
+  };
+
+  const doUpload = async (kind: string, file?: File) => {
     if (!file || !channelId) return;
     setBusy(true);
-    setStatus(kind === 'idents' ? 'Uploading ident…' : 'Uploading logo…');
+    setStatus('Uploading…');
     try {
       setChannel(await upload<Channel>(`/api/admin/channels/${channelId}/${kind}`, file));
       setStatus('Uploaded.');
@@ -101,19 +132,66 @@ export function ChannelEditor({ channelId }: { channelId: string | null }) {
       <div className="panel grid">
         <label>
           Number
-          <input type="number" min={1} value={cfg.number} onChange={(e) => set({ number: Number(e.target.value) })} />
+          <NumberInput min={1} max={9999} value={cfg.number} onChange={(v) => set({ number: v })} />
         </label>
         <label>
           Name
           <input value={cfg.name} onChange={(e) => set({ name: e.target.value })} />
         </label>
+        <label>
+          Category
+          <select value={cfg.category ?? ''} onChange={(e) => set({ category: e.target.value || null })}>
+            <option value="">None</option>
+            {[...new Set([...channelCategories, ...(cfg.category ? [cfg.category] : [])])].map((c) => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Type
+          <select value={cfg.kind} onChange={(e) => set({ kind: e.target.value as ChannelConfig['kind'] })}>
+            <option value="tv">TV</option>
+            <option value="radio">Radio</option>
+          </select>
+        </label>
+        {cfg.kind === 'radio' && (
+          <label>
+            Radio screen
+            <select value={cfg.radioDisplay} onChange={(e) => set({ radioDisplay: e.target.value as ChannelConfig['radioDisplay'] })}>
+              <option value="visualiser">Visualiser</option>
+              <option value="image">Fixed image</option>
+            </select>
+          </label>
+        )}
         <label className="inline">
           <input type="checkbox" checked={cfg.enabled} onChange={(e) => set({ enabled: e.target.checked })} /> On air
         </label>
       </div>
 
       <h2>Content</h2>
-      <ContentPicker value={cfg.content} onChange={(content) => set({ content })} />
+      <div className="panel grid" style={{ marginBottom: '0.75rem' }}>
+        <label>
+          Source
+          <select
+            value={cfg.autoCollectionId ?? ''}
+            onChange={(e) => set({ autoCollectionId: e.target.value || null, ...(e.target.value && !cfg.name ? { name: collections.find((c) => c.id === e.target.value)?.name ?? '' } : {}) })}
+          >
+            <option value="">Picked by hand</option>
+            {collections.map((c) => (
+              <option key={c.id} value={c.id}>
+                Follow collection: {c.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+      {cfg.autoCollectionId ? (
+        <p className="muted">This channel plays everything in the collection and keeps up as it changes.</p>
+      ) : (
+        <ContentPicker value={cfg.content} onChange={(content) => set({ content })} options />
+      )}
 
       <h2>Scheduling</h2>
       <div className="panel grid">
@@ -130,7 +208,7 @@ export function ChannelEditor({ channelId }: { channelId: string | null }) {
         {(cfg.sortMode === 'blockShuffle' || cfg.sortMode === 'blockCyclic') && (
           <label>
             Episodes in a row
-            <input type="number" min={2} value={cfg.blockSize} onChange={(e) => set({ blockSize: Math.max(2, Number(e.target.value)) })} />
+            <NumberInput min={2} max={1000} value={cfg.blockSize} onChange={(v) => set({ blockSize: v })} />
           </label>
         )}
         {IN_ORDER.has(cfg.sortMode) && (
@@ -152,17 +230,56 @@ export function ChannelEditor({ channelId }: { channelId: string | null }) {
         </label>
         <label>
           Max movies per day (blank = no limit)
-          <input
-            type="number"
-            min={0}
-            value={cfg.maxMoviesPerDay ?? ''}
-            onChange={(e) => set({ maxMoviesPerDay: e.target.value === '' ? null : Number(e.target.value) })}
-          />
+          <NumberInput optional min={0} max={100} value={cfg.maxMoviesPerDay} onChange={(v) => set({ maxMoviesPerDay: v })} />
         </label>
+        <label className="inline">
+          <input
+            type="checkbox"
+            checked={!!cfg.alternate?.enabled}
+            onChange={(e) => set({ alternate: { shows: 2, films: 2, ...cfg.alternate, enabled: e.target.checked } })}
+          />{' '}
+          Alternate shows and films
+        </label>
+        {cfg.alternate?.enabled && (
+          <>
+            <label>
+              Shows in a row
+              <NumberInput min={1} max={50} value={cfg.alternate.shows} onChange={(v) => set({ alternate: { ...cfg.alternate!, shows: v } })} />
+            </label>
+            <label>
+              Films in a row (random)
+              <NumberInput min={1} max={50} value={cfg.alternate.films} onChange={(v) => set({ alternate: { ...cfg.alternate!, films: v } })} />
+            </label>
+          </>
+        )}
         <label className="inline">
           <input type="checkbox" checked={cfg.includeSpecials} onChange={(e) => set({ includeSpecials: e.target.checked })} /> Include specials (season 0)
         </label>
+        <label className="inline">
+          <input
+            type="checkbox"
+            checked={!!cfg.hours}
+            onChange={(e) => set({ hours: e.target.checked ? { start: 6 * 60, end: 0 } : null })}
+          />{' '}
+          Only on air between
+        </label>
+        {cfg.hours && (
+          <span className="row" style={{ gap: '0.4rem' }}>
+            <input type="time" step={900} value={hhmm(cfg.hours.start)} onChange={(e) => set({ hours: { ...cfg.hours!, start: toMin(e.target.value) } })} />
+            and
+            <input type="time" step={900} value={hhmm(cfg.hours.end)} onChange={(e) => set({ hours: { ...cfg.hours!, end: toMin(e.target.value) } })} />
+          </span>
+        )}
       </div>
+
+      <h2>Time slots</h2>
+      <TimeSlots value={cfg.timeSlots} onChange={(timeSlots) => set({ timeSlots })} />
+
+      <h2>Marathons</h2>
+      <Marathons value={cfg.marathons} onChange={(marathons) => set({ marathons })} />
+
+      <h2>Weekly blocks</h2>
+      <WeekGrid value={cfg.blocks} onChange={(blocks) => set({ blocks })} />
 
       <h2>Breaks</h2>
       <div className="panel grid">
@@ -177,13 +294,14 @@ export function ChannelEditor({ channelId }: { channelId: string | null }) {
                 <option value={60}>The hour (:00)</option>
                 <option value={30}>The half hour (:00, :30)</option>
                 <option value={15}>The quarter hour (:00, :15, :30, :45)</option>
+                <option value={5}>Every 5 minutes (:00, :05, :10…)</option>
                 <option value={0}>No alignment</option>
               </select>
             </label>
             {cfg.breaks.alignment === 0 && (
               <label>
                 Ads per break
-                <input type="number" min={1} max={10} value={cfg.breaks.adsPerBreak} onChange={(e) => setBreaks({ adsPerBreak: Number(e.target.value) })} />
+                <NumberInput min={1} max={10} value={cfg.breaks.adsPerBreak} onChange={(v) => setBreaks({ adsPerBreak: v })} />
               </label>
             )}
             <label>
@@ -196,18 +314,41 @@ export function ChannelEditor({ channelId }: { channelId: string | null }) {
               </select>
             </label>
             <label>
-              Full-screen bumper (seconds, 0 = off)
-              <input
-                type="number"
+              Longest "coming up next" bumper (seconds, 0 = off)
+              <NumberInput zeroOff min={10} max={100} value={cfg.breaks.bumperSeconds} onChange={(v) => setBreaks({ bumperSeconds: v })} />
+            </label>
+            <label>
+              {cfg.breaks.alignment ? 'Shortest bumper (seconds)' : 'Shortest bumper (seconds, used with timed starts)'}
+              <NumberInput
                 min={0}
-                max={30}
-                value={cfg.breaks.bumperSeconds}
-                onChange={(e) => {
-                  const v = Number(e.target.value);
-                  setBreaks({ bumperSeconds: v <= 0 ? 0 : Math.min(30, Math.max(10, v)) });
-                }}
+                max={100}
+                value={cfg.breaks.bumperMinSeconds ?? 0}
+                onChange={(v) => setBreaks({ bumperMinSeconds: v })}
+                warning={(cfg.breaks.bumperMinSeconds ?? 0) > cfg.breaks.bumperSeconds ? 'Longer than the longest bumper' : null}
               />
             </label>
+            <label>
+              Minimum between ad breaks
+              <select value={gap.mode} onChange={(e) => setBreaks({ minGap: { ...gap, mode: e.target.value as typeof gap.mode } })}>
+                <option value="off">None (break after every programme)</option>
+                <option value="minutes">Minutes of programmes</option>
+                <option value="programmes">Number of programmes</option>
+                <option value="both">Both</option>
+              </select>
+            </label>
+            {(gap.mode === 'minutes' || gap.mode === 'both') && (
+              <label>
+                At least this many minutes of programmes
+                <NumberInput min={1} max={600} value={gap.minutes} onChange={(v) => setBreaks({ minGap: { ...gap, minutes: v } })} />
+              </label>
+            )}
+            {(gap.mode === 'programmes' || gap.mode === 'both') && (
+              <label>
+                At least this many programmes
+                <NumberInput min={1} max={50} value={gap.programmes} onChange={(v) => setBreaks({ minGap: { ...gap, programmes: v } })} />
+              </label>
+            )}
+            {gap.mode !== 'off' && <div className="muted">Until then, the next programme starts straight away, with no idents or bumper.</div>}
             <div>
               <div className="muted" style={{ fontSize: '0.85rem', marginBottom: '0.3rem' }}>
                 Ad categories
@@ -232,36 +373,85 @@ export function ChannelEditor({ channelId }: { channelId: string | null }) {
         )}
       </div>
 
+      <h2>On screen</h2>
+      <ScreenSettings value={cfg.screen} onChange={(screen) => set({ screen })} channel={channel} upload={doUpload} remove={removeAsset} busy={busy} />
+
       {channel && (
         <>
-          <h2>Logo and idents</h2>
-          <div className="panel cols">
-            <div>
-              <div className="row">
-                {channel.logoUrl ? <img className="logo" src={channel.logoUrl} alt="logo" /> : <span className="muted">No logo</span>}
-                <input type="file" accept="image/*" disabled={busy} onChange={(e) => doUpload('logo', e.target.files?.[0])} />
-              </div>
-            </div>
-            <div>
+          <h2>Logos</h2>
+          <div className="panel image-slots">
+            <ImageSlot
+              title="Channel logo"
+              help="Shown in the guide and the banner. Also used on screen unless you add an overlay logo."
+              url={channel.logoUrl}
+              empty="No logo"
+              busy={busy}
+              onUpload={(f) => doUpload('logo', f)}
+              onRemove={() => void removeLogo()}
+            />
+            <ImageSlot
+              title="Overlay logo"
+              help="The watermark shown over programmes. Leave empty to use the channel logo."
+              url={channel.assets.overlayLogo}
+              empty="Uses the channel logo"
+              busy={busy}
+              onUpload={(f) => doUpload('assets/overlayLogo', f)}
+              onRemove={() => void removeAsset('overlayLogo')}
+            />
+            {cfg.kind === 'radio' && (
+              <ImageSlot
+                title="Radio image"
+                help="Shown while music plays. Leave empty to use the channel logo."
+                url={channel.assets.radioImage}
+                empty="Uses the channel logo"
+                busy={busy}
+                onUpload={(f) => doUpload('assets/radioImage', f)}
+                onRemove={() => void removeAsset('radioImage')}
+              />
+            )}
+          </div>
+
+          <h2>Idents</h2>
+          <div className="panel image-slot">
+            <span className="muted">Short videos played in breaks, picked at random.</span>
+            {channel.idents.length ? (
               <table>
                 <tbody>
                   {channel.idents.map((i) => (
                     <tr key={i.id}>
                       <td>{i.name}</td>
                       <td className="muted">{(i.durationMs / 1000).toFixed(1)}s</td>
-                      <td>
+                      <td style={{ textAlign: 'right' }}>
                         <button
-                          className="link"
+                          type="button"
+                          className="secondary"
+                          disabled={busy}
                           onClick={async () => setChannel(await api<Channel>('DELETE', `/api/admin/channels/${channel.id}/idents/${i.id}`))}
                         >
-                          ✕
+                          Remove
                         </button>
                       </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
-              <input type="file" accept="video/*" disabled={busy} onChange={(e) => doUpload('idents', e.target.files?.[0])} style={{ marginTop: '0.5rem' }} />
+            ) : (
+              <span className="muted">No idents yet.</span>
+            )}
+            <div className="row">
+              <label className={'button' + (busy ? ' disabled' : '')}>
+                Add ident
+                <input
+                  type="file"
+                  accept="video/*"
+                  disabled={busy}
+                  hidden
+                  onChange={(e) => {
+                    void doUpload('idents', e.target.files?.[0]);
+                    e.target.value = '';
+                  }}
+                />
+              </label>
             </div>
           </div>
         </>

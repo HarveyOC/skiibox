@@ -1,4 +1,4 @@
-import type { ChannelConfig } from '@skiibox/shared';
+import type { ChannelConfig, ContentSelection } from '@skiibox/shared';
 import type { EngineItem, Group, GroupKind } from './engine/types.js';
 import { type Jellyfin, type JfItem, ticksToMs } from './jellyfin.js';
 
@@ -17,25 +17,57 @@ function toEngineItem(i: JfItem): EngineItem {
 const byEpisode = (a: EngineItem, b: EngineItem) =>
   (a.season ?? 0) - (b.season ?? 0) || (a.episode ?? 0) - (b.episode ?? 0) || a.name.localeCompare(b.name);
 
+/** Every playable item in a collection: its shows' episodes, its movies, and so on. */
+async function collectionItems(jf: Jellyfin, id: string): Promise<EngineItem[]> {
+  const out: EngineItem[] = [];
+  for (const child of await jf.children(id)) {
+    if (child.Type === 'Series') out.push(...(await jf.descendants(child.Id)).map(toEngineItem).sort(byEpisode));
+    else if (child.IsFolder) out.push(...(await jf.descendants(child.Id)).map(toEngineItem));
+    else out.push(toEngineItem(child));
+  }
+  return out;
+}
+
+/** An auto channel's content: each show, movie or item in the collection, at the default weight. */
+export async function collectionContent(jf: Jellyfin, id: string): Promise<ContentSelection[]> {
+  return (await jf.children(id)).map((c) => ({ itemId: c.Id, type: c.Type, name: c.Name, weight: 50 }));
+}
+
+/** The channel's main content, following its collection for auto channels. */
+export async function resolveGroups(jf: Jellyfin, cfg: ChannelConfig): Promise<Group[]> {
+  const content = cfg.autoCollectionId ? await collectionContent(jf, cfg.autoCollectionId) : cfg.content;
+  return resolveSelections(jf, content, cfg.includeSpecials);
+}
+
 /**
- * Turns the ticked selections of a channel into schedulable groups.
+ * Turns ticked selections into schedulable groups.
  * Shows are re-read on every build, so new episodes of a ticked show join automatically.
  */
-export async function resolveGroups(jf: Jellyfin, cfg: ChannelConfig): Promise<Group[]> {
+export async function resolveSelections(jf: Jellyfin, content: ContentSelection[], includeSpecials: boolean): Promise<Group[]> {
   const groups = new Map<string, Group>();
+  let sel!: ContentSelection;
   const add = (key: string, name: string, kind: GroupKind, weight: number, items: EngineItem[]) => {
     const g = groups.get(key);
     if (g) {
       g.weight = Math.max(g.weight, weight);
       const seen = new Set(g.items.map((i) => i.id));
       g.items.push(...items.filter((i) => !seen.has(i.id)));
-    } else groups.set(key, { key, name, kind, weight, items: [...items] });
+    } else
+      groups.set(key, {
+        key,
+        name,
+        kind,
+        weight,
+        items: [...items],
+        ...(sel.hours ? { hours: sel.hours } : {}),
+        ...(sel.seasonal ? { seasonal: sel.seasonal } : {}),
+      });
   };
 
-  const singles = cfg.content.filter((s) => ['Episode', 'Movie', 'Audio', 'MusicVideo', 'Video'].includes(s.type));
+  const singles = content.filter((s) => ['Episode', 'Movie', 'Audio', 'MusicVideo', 'Video'].includes(s.type));
   const singleItems = new Map((await jf.byIds(singles.map((s) => s.itemId))).map((i) => [i.Id, i]));
 
-  for (const sel of cfg.content) {
+  for (sel of content) {
     const weight = sel.weight ?? 50;
     switch (sel.type) {
       case 'Series':
@@ -66,8 +98,11 @@ export async function resolveGroups(jf: Jellyfin, cfg: ChannelConfig): Promise<G
       case 'Playlist':
         add(`pl:${sel.itemId}`, sel.name, 'playlist', weight, (await jf.playlistItems(sel.itemId)).map(toEngineItem));
         break;
+      case 'BoxSet':
+        add(`col:${sel.itemId}`, sel.name, 'collection', weight, await collectionItems(jf, sel.itemId));
+        break;
       default:
-        // BoxSet (collection), MusicAlbum, Folder and similar containers.
+        // Libraries, MusicAlbum, Folder and similar containers.
         add(`col:${sel.itemId}`, sel.name, 'collection', weight, (await jf.descendants(sel.itemId)).map(toEngineItem));
     }
   }
@@ -75,7 +110,7 @@ export async function resolveGroups(jf: Jellyfin, cfg: ChannelConfig): Promise<G
   const out: Group[] = [];
   for (const g of groups.values()) {
     let items = g.items.filter((i) => i.runtimeMs > 0);
-    if (!cfg.includeSpecials) items = items.filter((i) => !(i.type === 'Episode' && i.season === 0));
+    if (!includeSpecials) items = items.filter((i) => !(i.type === 'Episode' && i.season === 0));
     if (g.kind === 'show') items.sort(byEpisode);
     if (items.length) out.push({ ...g, items });
   }

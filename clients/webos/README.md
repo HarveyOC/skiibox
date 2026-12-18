@@ -2,7 +2,7 @@
 
 `app/` is a small launcher. It asks for your skiibox server address once, then opens the TV interface that skiibox serves at `/tv`. The TV screens update whenever you update the Docker image, so you only sideload this app once (plus Developer Mode renewals).
 
-Remote: Up/Down or CH+/CH− change channel, OK or GUIDE opens the guide, number keys jump to a channel, Back closes the guide or asks to exit. On the launcher's "Connecting…" screen, press OK to change the server address.
+Remote: Down or CH+ goes to the next channel number, Up or CH− to the previous, OK or GUIDE opens the guide, number keys jump to a channel, Back closes the guide or asks to exit. On the launcher's "Connecting…" screen, press OK to change the server address.
 
 ## 1. Let the TV reach skiibox (Windows + Docker Desktop)
 

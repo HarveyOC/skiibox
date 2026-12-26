@@ -92,10 +92,10 @@ export async function buildApp(config: Config, opts: FastifyServerOptions & { no
   });
 
   server.post('/api/auth/login', async (req, reply): Promise<LoginResponse | void> => {
-    const { username, password } = (req.body ?? {}) as { username?: string; password?: string };
+    const { username, password, deviceId } = (req.body ?? {}) as { username?: string; password?: string; deviceId?: unknown };
     if (!username) return reply.code(400).send({ error: 'username is required' });
     try {
-      return await jf.login(username, password ?? '');
+      return await jf.login(username, password ?? '', typeof deviceId === 'string' ? deviceId : undefined);
     } catch (err) {
       if (err instanceof JellyfinError && err.status === 401)
         return reply.code(401).send({ error: 'Wrong username or password' });

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { AuthUser, LibraryItem } from '@skiibox/shared';
 
 const CLIENT = 'skiibox';
@@ -30,8 +31,8 @@ export class JellyfinError extends Error {
   }
 }
 
-function authHeader(token?: string): string {
-  let h = `MediaBrowser Client="${CLIENT}", Device="${DEVICE}", DeviceId="${DEVICE_ID}", Version="${VERSION}"`;
+function authHeader(token?: string, deviceId = DEVICE_ID): string {
+  let h = `MediaBrowser Client="${CLIENT}", Device="${DEVICE}", DeviceId="${deviceId}", Version="${VERSION}"`;
   if (token) h += `, Token="${token}"`;
   return h;
 }
@@ -67,10 +68,15 @@ export class Jellyfin {
 
   // ---- Users ----
 
-  async login(username: string, password: string): Promise<{ token: string; user: AuthUser }> {
+  /**
+   * Jellyfin keeps one sign-in per device id, so each person on each TV or browser needs their own.
+   * `clientDevice` is the id the client made up for itself.
+   */
+  async login(username: string, password: string, clientDevice?: string): Promise<{ token: string; user: AuthUser }> {
+    const deviceId = clientDevice && `skiibox-${createHash('sha256').update(`${clientDevice}\n${username.toLowerCase()}`).digest('hex').slice(0, 32)}`;
     const res = await fetch(this.baseUrl + '/Users/AuthenticateByName', {
       method: 'POST',
-      headers: { Authorization: authHeader(), 'Content-Type': 'application/json' },
+      headers: { Authorization: authHeader(undefined, deviceId || undefined), 'Content-Type': 'application/json' },
       body: JSON.stringify({ Username: username, Pw: password }),
     });
     if (!res.ok) throw new JellyfinError('Sign-in failed', res.status === 401 ? 401 : 502);

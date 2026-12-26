@@ -72,6 +72,8 @@ export async function startMockJellyfin() {
   const items = library();
   const app = Fastify();
   const tokenOf = (h?: string) => /Token="([^"]+)"/.exec(h ?? '')?.[1];
+  /** Device id of each sign-in, in order. */
+  const loginDevices: string[] = [];
   const userByToken = (t?: string) => Object.values(USERS).find((u) => u.token === t);
   const isUnder = (item: Item, ancestor: string): boolean => {
     let p = item.ParentId;
@@ -86,6 +88,7 @@ export async function startMockJellyfin() {
     const { Username, Pw } = req.body as { Username: string; Pw: string };
     const u = Object.values(USERS).find((x) => x.Name === Username);
     if (!u || Pw !== 'pw') return reply.code(401).send();
+    loginDevices.push(/DeviceId="([^"]+)"/.exec(req.headers.authorization ?? '')?.[1] ?? '');
     const { token, ...User } = u;
     return { AccessToken: token, User };
   });
@@ -130,5 +133,5 @@ export async function startMockJellyfin() {
 
   await app.listen({ port: 0, host: '127.0.0.1' });
   const addr = app.server.address() as { port: number };
-  return { url: `http://127.0.0.1:${addr.port}`, close: () => app.close() };
+  return { url: `http://127.0.0.1:${addr.port}`, loginDevices, close: () => app.close() };
 }

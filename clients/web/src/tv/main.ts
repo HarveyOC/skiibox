@@ -1,11 +1,13 @@
 // TV interface (webOS first): full-screen live channel, remote-key navigation, guide.
 // Served by skiibox at /watch/tv.html and loaded by the webOS launcher app.
 import type { ChannelSummary, NowPlaying, ProgrammeInfo, ScheduleItem, Theme, ThemeList, UserPrefs } from '@skiibox/shared';
-import { api, login, session, signOut, type Session } from '../api';
+import { api, login, session, setSession, signOut, type Session } from '../api';
 import { ChannelPlayer, label } from '../player';
 import { applyTheme } from '../theme';
 import { Guide } from './guide';
 import { keyOf, type Key } from './keys';
+import { PinPad } from './pinpad';
+import { forget, pinOf, profiles, remember, setPin, switchProfile, switching, type Profile } from './profiles';
 import { PhoneRemote } from './remote';
 import { icon } from './icons';
 import { h, longClock, shortClock } from './util';
@@ -31,23 +33,37 @@ document.addEventListener('keydown', (e) => {
   keyHandler(k.key, k.digit);
 });
 
+// Phone remote key presses go through the same handler as the TV remote.
+const phone = new PhoneRemote((key, d) => keyHandler?.(key, d));
+
 function exitApp() {
   window.close();
 }
 
 // ---- Sign-in ----
 
-function showLogin() {
-  const user = h('input', { placeholder: 'Jellyfin username' });
+interface LoginOptions {
+  username?: string;
+  message?: string;
+  /** Signing in as this person removes their PIN. */
+  forgotPin?: string;
+  onBack?: () => void;
+}
+
+function showLogin(opts: LoginOptions = {}) {
+  const user = h('input', { placeholder: 'Jellyfin username', value: opts.username ?? '' });
   const pass = h('input', { type: 'password', placeholder: 'Password' });
   const btn = h('button', {}, 'Sign in');
-  const err = h('div', { className: 'error' });
+  const err = h('div', { className: 'error' }, opts.message ?? '');
   const fields: HTMLElement[] = [user, pass, btn];
   const submit = async () => {
     err.textContent = '';
     btn.disabled = true;
     try {
-      void showLive(await login(user.value, pass.value));
+      const s = await login(user.value, pass.value);
+      remember(s);
+      if (opts.forgotPin === s.user.id) setPin(s.user.id, undefined);
+      void showLive(s);
     } catch (ex) {
       err.textContent = (ex as Error).message;
       btn.disabled = false;
@@ -61,10 +77,63 @@ function showLogin() {
     else if (key === 'ok') {
       if (document.activeElement === btn) void submit();
       else fields[Math.min(fields.length - 1, i + 1)].focus();
-    } else if (key === 'back' && i <= 0) exitApp();
+    } else if (key === 'back' && opts.onBack) opts.onBack();
+    else if (key === 'back' && i <= 0) exitApp();
   };
   root.replaceChildren(h('div', { className: 'tv-login' }, h('h1', {}, 'skiibox'), user, pass, err, btn));
-  user.focus();
+  (opts.username ? pass : user).focus();
+}
+
+// ---- Who's watching? ----
+
+const PICKER_COLS = 5;
+
+function showPicker(currentId?: string) {
+  const people = profiles();
+  let focus = Math.max(0, people.findIndex((p) => p.user.id === currentId));
+  const tile = (name: string, face: string, locked = false) =>
+    h('div', { className: 'who-tile' }, h('div', { className: 'who-face' }, face), h('div', { className: 'who-name' }, name), h('div', { className: 'who-lock' }, locked ? 'PIN' : ''));
+  const tiles = [...people.map((p) => tile(p.user.name, [...p.user.name][0].toUpperCase(), !!p.pin)), tile('Add person', '+')];
+  const render = () => {
+    tiles.forEach((t, i) => t.classList.toggle('focus', i === focus));
+    tiles[focus].scrollIntoView({ block: 'nearest' });
+  };
+  keyHandler = (key) => {
+    if (key === 'left') focus = Math.max(0, focus - 1);
+    else if (key === 'right') focus = Math.min(tiles.length - 1, focus + 1);
+    else if (key === 'up' && focus >= PICKER_COLS) focus -= PICKER_COLS;
+    else if (key === 'down' && focus + PICKER_COLS < tiles.length) focus += PICKER_COLS;
+    else if (key === 'back') return exitApp();
+    else if (key === 'ok') return focus < people.length ? choose(people[focus]) : showLogin({ onBack: () => showPicker() });
+    render();
+  };
+  root.replaceChildren(h('div', { className: 'who' }, h('h1', {}, "Who's watching?"), h('div', { className: 'who-list' }, ...tiles)));
+  render();
+}
+
+function choose(p: Profile) {
+  const back = () => showPicker(p.user.id);
+  if (!p.pin) return void openProfile(p);
+  const pad = new PinPad({
+    title: `PIN for ${p.user.name}`,
+    onPin: (pin) => {
+      if (pin !== p.pin) return 'Wrong PIN';
+      void openProfile(p);
+    },
+    onBack: back,
+    onForgot: () => showLogin({ username: p.user.name, message: 'Sign in with your password to remove the PIN.', forgotPin: p.user.id, onBack: back }),
+  });
+  keyHandler = (key, d) => pad.handle(key, d);
+  root.replaceChildren(h('div', { className: 'who' }, pad.el));
+}
+
+async function openProfile(p: Profile) {
+  keyHandler = null;
+  const res = await fetch('/api/auth/me', { headers: { Authorization: `Bearer ${p.token}` } }).catch(() => null);
+  if (res?.status === 401)
+    return showLogin({ username: p.user.name, message: 'Please sign in again.', onBack: () => showPicker(p.user.id) });
+  setSession(p);
+  void showLive(p);
 }
 
 // ---- Live TV ----
@@ -139,7 +208,8 @@ async function showLive(s: Session) {
   const dialog = h('div', { className: 'dialog', hidden: true });
   const settings = h('div', { className: 'settings', hidden: true });
   const pairing = h('div', { className: 'settings', hidden: true });
-  root.replaceChildren(player.el, banner, info, digits, toast, guide.el, dialog, settings, pairing);
+  const pinBox = h('div', { className: 'settings', hidden: true });
+  root.replaceChildren(player.el, banner, info, digits, toast, guide.el, dialog, settings, pairing, pinBox);
 
   let idx = Math.max(0, channels.findIndex((c) => c.id === localStorage.getItem(LAST_CHANNEL)));
   let tuneTimer = 0;
@@ -346,7 +416,7 @@ async function showLive(s: Session) {
     else digitTimer = window.setTimeout(go, 1500);
   }
 
-  // Back on live TV: exit, sign out or cancel.
+  // Back on live TV: exit, switch profile, sign out or cancel.
   let choice = 0;
   const options: [string, () => void][] = [
     ['Cancel', () => (dialog.hidden = true)],
@@ -355,6 +425,13 @@ async function showLive(s: Session) {
       () => {
         dialog.hidden = true;
         openSettings();
+      },
+    ],
+    [
+      'Switch profile',
+      () => {
+        player.stop();
+        switchProfile();
       },
     ],
     [
@@ -371,6 +448,7 @@ async function showLive(s: Session) {
       'Sign out',
       () => {
         player.stop();
+        forget(s.user.id);
         signOut();
       },
     ],
@@ -404,6 +482,11 @@ async function showLive(s: Session) {
     flag('Skip ads', 'skipAds'),
     flag('Skip "coming up next"', 'skipBumpers'),
     flag('Reduce motion', 'reduceMotion'),
+    {
+      label: 'Profile PIN on this TV',
+      value: () => (pinOf(s.user.id) ? 'On' : 'Off'),
+      change: () => (pinOf(s.user.id) ? setPin(s.user.id, undefined) : openPinSetup()),
+    },
   ];
   let row = 0;
   function renderSettings() {
@@ -422,6 +505,28 @@ async function showLive(s: Session) {
     renderSettings();
     settings.hidden = false;
   }
+  // Setting a PIN: type it twice.
+  let pinPad: PinPad | null = null;
+  function openPinSetup(first?: string, message?: string) {
+    pinPad = new PinPad({
+      title: first ? 'Type the PIN again' : 'Choose a 4-digit PIN',
+      message,
+      onPin: (pin) => {
+        if (!first) return openPinSetup(pin);
+        if (pin !== first) return openPinSetup(undefined, "Those didn't match. Try again.");
+        setPin(s.user.id, pin);
+        closePin();
+        renderSettings();
+      },
+      onBack: closePin,
+    });
+    pinBox.replaceChildren(pinPad.el);
+    pinBox.hidden = false;
+  }
+  function closePin() {
+    pinPad = null;
+    pinBox.hidden = true;
+  }
   function settingsKey(key: Key) {
     if (key === 'up') row = Math.max(0, row - 1);
     else if (key === 'down') row = Math.min(rows.length - 1, row + 1);
@@ -438,14 +543,10 @@ async function showLive(s: Session) {
     renderSettings();
   }
 
-  // Phone remote key presses go through the same handler as the TV remote.
-  const phone = new PhoneRemote(
-    (key, d) => keyHandler?.(key, d),
-    () => {
-      pairing.hidden = true;
-      flash('Phone remote connected');
-    },
-  );
+  phone.onPaired = () => {
+    pairing.hidden = true;
+    flash('Phone remote connected');
+  };
   void phone.start();
 
   keyHandler = (key, d) => {
@@ -453,6 +554,7 @@ async function showLive(s: Session) {
       if (key === 'back' || key === 'ok') pairing.hidden = true;
       return;
     }
+    if (pinPad) return pinPad.handle(key, d);
     if (!settings.hidden) return settingsKey(key);
     if (!dialog.hidden) {
       if (key === 'left') choice = Math.max(0, choice - 1);
@@ -521,5 +623,17 @@ async function showLive(s: Session) {
 }
 
 const s = session();
-if (s) void showLive(s);
-else showLogin();
+if (PREVIEW) {
+  if (s) void showLive(s);
+  else showLogin();
+} else {
+  if (s) remember(s);
+  const people = profiles();
+  const pick = switching();
+  if (!people.length) showLogin();
+  else if (s && people.length === 1 && !people[0].pin && !pick) void showLive(s);
+  else {
+    phone.resume();
+    showPicker(s?.user.id);
+  }
+}

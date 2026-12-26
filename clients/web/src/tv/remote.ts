@@ -20,7 +20,7 @@ export class PhoneRemote {
 
   constructor(
     private onKey: (key: Key, digit?: number) => void,
-    private onPaired: () => void,
+    public onPaired: () => void = () => {},
   ) {}
 
   async start() {
@@ -32,17 +32,27 @@ export class PhoneRemote {
       this.again();
       return;
     }
+    // The server restarted and forgot this TV: register again.
+    this.listen(this.reg, () => this.again());
+  }
+
+  /** Before anyone is signed in: phones paired earlier keep working, but new ones can't pair. */
+  resume() {
+    const saved = JSON.parse(localStorage.getItem(STORE) ?? 'null') as { tvId: string; secret: string } | null;
+    if (saved) this.listen(saved, () => {});
+  }
+
+  private listen(tv: { tvId: string; secret: string }, onClosed: () => void) {
     this.source?.close();
-    const es = new EventSource(`/api/remote/events?tv=${encodeURIComponent(this.reg.tvId)}&secret=${encodeURIComponent(this.reg.secret)}`);
+    const es = new EventSource(`/api/remote/events?tv=${encodeURIComponent(tv.tvId)}&secret=${encodeURIComponent(tv.secret)}`);
     this.source = es;
     es.onmessage = (e) => {
       const m = JSON.parse(e.data) as { type: string; key?: Key; digit?: number };
       if (m.type === 'paired') this.onPaired();
       else if (m.type === 'key' && m.key) this.onKey(m.key, m.digit);
     };
-    // The server restarted and forgot this TV: register again.
     es.onerror = () => {
-      if (es.readyState === EventSource.CLOSED) this.again();
+      if (es.readyState === EventSource.CLOSED) onClosed();
     };
   }
 

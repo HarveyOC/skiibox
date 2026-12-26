@@ -3,6 +3,7 @@ import type { AuthUser, LoginResponse } from '@skiibox/shared';
 // Same keys as the admin UI, so signing in to one signs in to both.
 const TOKEN_KEY = 'skiibox.token';
 const USER_KEY = 'skiibox.user';
+const DEVICE_KEY = 'skiibox.deviceId';
 
 export interface Session {
   token: string;
@@ -15,6 +16,21 @@ export function session(): Session | null {
   return token && user ? { token, user: JSON.parse(user) } : null;
 }
 
+export function setSession(s: Session) {
+  localStorage.setItem(TOKEN_KEY, s.token);
+  localStorage.setItem(USER_KEY, JSON.stringify(s.user));
+}
+
+/** Identifies this TV or browser to Jellyfin, so signing in elsewhere doesn't end its sign-ins. */
+function deviceId(): string {
+  let id = localStorage.getItem(DEVICE_KEY);
+  if (!id) {
+    id = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
+    localStorage.setItem(DEVICE_KEY, id);
+  }
+  return id;
+}
+
 export function signOut() {
   localStorage.removeItem(TOKEN_KEY);
   localStorage.removeItem(USER_KEY);
@@ -22,9 +38,8 @@ export function signOut() {
 }
 
 export async function login(username: string, password: string): Promise<Session> {
-  const r = await api<LoginResponse>('POST', '/api/auth/login', { username, password }, false);
-  localStorage.setItem(TOKEN_KEY, r.token);
-  localStorage.setItem(USER_KEY, JSON.stringify(r.user));
+  const r = await api<LoginResponse>('POST', '/api/auth/login', { username, password, deviceId: deviceId() }, false);
+  setSession(r);
   return r;
 }
 

@@ -30,6 +30,8 @@ clients/  TV and web clients (web/ is the browser player and TV interface, webos
 6. On an LG TV, install the webOS app: see `clients/webos/README.md`.
 7. Phone remote: on the TV press Back, choose **Phone remote**, and scan the QR code with a phone
    on the same Wi-Fi (or open `http://<docker-machine-ip>:8080/remote` and type the code).
+8. Several people on one TV: press Back, choose **Switch profile**, then **Add person**. Each person signs in
+   once per TV. An optional PIN is under **Settings** on the TV and applies to that TV only.
 
 Settings, schedules, logos and idents are kept in `./data`.
 
@@ -43,7 +45,8 @@ Settings, schedules, logos and idents are kept in `./data`.
 
 ## Client API
 
-Sign in with `POST /api/auth/login` `{ username, password }` (Jellyfin credentials). The returned
+Sign in with `POST /api/auth/login` `{ username, password, deviceId }` (Jellyfin credentials, plus an id
+the client makes up once and keeps, so sign-ins on different devices don't replace each other). The returned
 token is the user's Jellyfin access token: send it as `Authorization: Bearer <token>` here, and use
 it to stream from Jellyfin directly.
 

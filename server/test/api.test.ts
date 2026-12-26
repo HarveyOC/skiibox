@@ -56,6 +56,16 @@ afterAll(async () => {
 });
 
 describe('auth', () => {
+  it('gives each person on each TV their own Jellyfin device id', async () => {
+    const signIn = async (username: string, deviceId: string) => {
+      await req('POST', '/api/auth/login', undefined, { username, password: 'pw', deviceId });
+      return jf.loginDevices.at(-1);
+    };
+    const first = await signIn('admin', 'tv1');
+    expect(await signIn('admin', 'tv1')).toBe(first);
+    expect(new Set([first, await signIn('viewer', 'tv1'), await signIn('admin', 'tv2')]).size).toBe(3);
+  });
+
   it('rejects a bad password', async () => {
     expect((await req('POST', '/api/auth/login', undefined, { username: 'admin', password: 'nope' })).statusCode).toBe(401);
   });

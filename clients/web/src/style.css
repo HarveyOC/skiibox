@@ -54,3 +54,12 @@ header { display: flex; align-items: center; gap: 0.5rem; padding: 1rem 1.5rem; 
 .prefs { display: flex; flex-wrap: wrap; gap: 1rem 1.5rem; align-items: center; padding: 1rem 1.5rem; background: #161616; border-bottom: 1px solid #333; }
 .prefs p { flex-basis: 100%; margin: 0; color: #999; font-size: 0.9rem; }
 .prefs select { background: #1a1a1a; color: inherit; border: 1px solid #444; border-radius: 4px; padding: 0.2rem; }
+/* Pause, rewind and fast forward bar. */
+.timeline { position: fixed; left: 5%; right: 5%; bottom: 6%; padding: 1.1rem 1.6rem; display: grid; gap: 0.7rem; background: var(--panel-alt); color: var(--text); font-family: var(--font); border-radius: calc(var(--radius) * 2); }
+.tl-top, .tl-row { display: flex; align-items: center; gap: 1rem; }
+.tl-state { width: 2.2rem; color: var(--accent); }
+.tl-title { flex: 1; min-width: 0; font-size: 1.5rem; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tl-live { font-size: 1.2rem; font-weight: 600; color: var(--accent); }
+.tl-row { font-size: 1.1rem; font-variant-numeric: tabular-nums; }
+.tl-bar { flex: 1; height: 0.5rem; background: var(--panel); border-radius: var(--radius); overflow: hidden; }
+.tl-bar i { display: block; height: 100%; background: var(--accent); }

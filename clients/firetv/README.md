@@ -2,7 +2,7 @@
 
 `app/` is a small Android launcher, the same idea as the webOS app. It asks for your skiibox server address once (the same page as webOS), then opens the TV interface that skiibox serves at `/tv`. The TV screens update with the Docker image, so you only install the APK once.
 
-Remote: Up/Down change channel, Select opens the guide, Back closes the guide or asks to exit. The Menu (☰) button also opens the guide, and remotes with Guide or CH+/CH− buttons work too. On the "Connecting…" screen, press Select to change the server address.
+Remote: Up/Down change channel, Select pauses and plays, Left/Right (once the channel banner has gone) or the playback buttons rewind and fast forward, holding Select opens the guide, Back closes the guide or asks to exit. The Menu (☰) button also opens the guide, and remotes with Guide or CH+/CH− buttons work too. On the "Connecting…" screen, press Select to change the server address.
 
 Playback: Fire TV tries direct play first. If the file won't play in Fire TV's built-in browser engine (common with MKV files or AC3/DTS audio), it asks Jellyfin for a transcode instead, like the web player.
 

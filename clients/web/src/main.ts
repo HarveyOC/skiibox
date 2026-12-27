@@ -2,6 +2,7 @@ import type { ChannelSummary, NowPlaying, ThemeList, UserPrefs } from '@skiibox/
 import { api, login, session, signOut, type Session } from './api';
 import { ChannelPlayer, label } from './player';
 import { applyTheme } from './theme';
+import { Timeline } from './timeline';
 import './style.css';
 
 const root = document.getElementById('root')!;
@@ -88,17 +89,19 @@ function renderPrefs(panel: HTMLElement, prefs: UserPrefs, themes: ThemeList) {
     flag('pauseIcon', 'Pause icon'),
     flag('skipAds', 'Skip ads'),
     flag('skipBumpers', 'Skip "coming up next"'),
-    h('p', {}, 'Skipping puts you ahead of the channel until you change channel. Space pauses.'),
+    h('p', {}, 'Skipping puts you ahead of the channel until you change channel. Space pauses, and the left and right arrows rewind and fast forward.'),
   );
 }
 
 function watch(s: Session, jellyfinUrl: string, channel: ChannelSummary, prefs: UserPrefs) {
   const player = new ChannelPlayer({ api: (p) => api('GET', p), jellyfinUrl, token: s.token, userId: s.user.id, transcodeFallback: true });
   player.setPrefs(prefs);
+  const timeline = new Timeline(player, (p) => api('GET', p));
   const info = h('div', { className: 'info' }, `${channel.number}  ${channel.name}`);
   const back = h('button', { className: 'back' }, '← Channels');
-  root.replaceChildren(player.el, info, back);
+  root.replaceChildren(player.el, info, timeline.el, back);
   const close = () => {
+    timeline.hide();
     player.stop();
     document.removeEventListener('keydown', onKey);
     void showChannels(s);
@@ -107,7 +110,10 @@ function watch(s: Session, jellyfinUrl: string, channel: ChannelSummary, prefs: 
     if (e.key === 'Escape') close();
     else if (e.key === ' ' || e.key === 'k') {
       e.preventDefault();
-      player.togglePause();
+      timeline.toggle();
+    } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+      e.preventDefault();
+      timeline.move(e.key === 'ArrowLeft' ? -1 : 1);
     }
   };
   back.onclick = close;

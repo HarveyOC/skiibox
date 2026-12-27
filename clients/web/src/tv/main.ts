@@ -4,6 +4,7 @@ import type { ChannelSummary, NowPlaying, ProgrammeInfo, ScheduleItem, Theme, Th
 import { api, login, session, setSession, signOut, type Session } from '../api';
 import { ChannelPlayer, label } from '../player';
 import { applyTheme } from '../theme';
+import { Timeline } from '../timeline';
 import { Guide } from './guide';
 import { keyOf, type Key } from './keys';
 import { PinPad } from './pinpad';
@@ -22,6 +23,11 @@ const root = document.getElementById('root')!;
 const PREVIEW = new URLSearchParams(location.search).has('preview');
 const LAST_CHANNEL = 'skiibox.tv.lastChannel';
 let keyHandler: ((key: Key, digit?: number) => void) | null = null;
+/** On live TV a short OK pauses and a held OK opens the guide. Gives the hold's action, or null when OK acts at once. */
+let okHold: (() => (() => void) | null) | null = null;
+/** 0 = not pressed, -1 = the hold has been used, otherwise the timer waiting to see if it's a hold. */
+let okTimer = 0;
+const OK_HOLD_MS = 600;
 
 document.addEventListener('keydown', (e) => {
   const k = keyOf(e);
@@ -30,7 +36,28 @@ document.addEventListener('keydown', (e) => {
   const typing = document.activeElement instanceof HTMLInputElement;
   if (typing && !(k.key === 'up' || k.key === 'down' || k.key === 'ok' || (k.key === 'back' && e.keyCode !== 8))) return;
   e.preventDefault();
+  if (k.key === 'ok') {
+    if (e.repeat || okTimer > 0) return;
+    okTimer = 0;
+    const hold = okHold?.();
+    if (hold) {
+      okTimer = window.setTimeout(() => {
+        okTimer = -1;
+        hold();
+      }, OK_HOLD_MS);
+      return;
+    }
+  }
   keyHandler(k.key, k.digit);
+});
+
+// A short press of OK acts when it's let go.
+document.addEventListener('keyup', (e) => {
+  if (keyOf(e)?.key !== 'ok') return;
+  const short = okTimer > 0;
+  clearTimeout(okTimer);
+  okTimer = 0;
+  if (short) keyHandler?.('ok');
 });
 
 // Phone remote key presses go through the same handler as the TV remote.
@@ -178,6 +205,7 @@ async function showLive(s: Session) {
     transcodeFallback: true,
   });
   player.setPrefs(prefs);
+  const timeline = new Timeline(player, get);
   document.body.classList.toggle('reduce-motion', prefs.reduceMotion);
   const banner = h('div', { className: 'banner', hidden: true });
   const digits = h('div', { className: 'digits', hidden: true });
@@ -209,7 +237,7 @@ async function showLive(s: Session) {
   const settings = h('div', { className: 'settings', hidden: true });
   const pairing = h('div', { className: 'settings', hidden: true });
   const pinBox = h('div', { className: 'settings', hidden: true });
-  root.replaceChildren(player.el, banner, info, digits, toast, guide.el, dialog, settings, pairing, pinBox);
+  root.replaceChildren(player.el, banner, info, timeline.el, digits, toast, guide.el, dialog, settings, pairing, pinBox);
 
   let idx = Math.max(0, channels.findIndex((c) => c.id === localStorage.getItem(LAST_CHANNEL)));
   let tuneTimer = 0;
@@ -230,6 +258,7 @@ async function showLive(s: Session) {
   function tune(i: number) {
     idx = (i + channels.length) % channels.length;
     const c = channels[idx];
+    timeline.hide();
     applyTheme(themeFor(c));
     localStorage.setItem(LAST_CHANNEL, c.id);
     showBanner(c);
@@ -288,7 +317,8 @@ async function showLive(s: Session) {
         h('span', {}, h('i', { className: 'key red' }), 'Info'),
         h('span', {}, h('i', { className: 'key green' }), 'Subtitles'),
         h('span', {}, h('i', { className: 'key blue' }), 'Favourite'),
-        h('span', {}, h('b', { className: 'okkey' }, 'OK'), 'Guide'),
+        h('span', {}, h('b', { className: 'okkey' }, 'OK'), 'Pause'),
+        h('span', {}, h('b', { className: 'okkey' }, 'Hold OK'), 'Guide'),
       ),
     );
     banner.replaceChildren(h('div', { className: 'mb-artbox' }, bannerArt, icon('tv', 'mb-ph')), main);
@@ -329,6 +359,7 @@ async function showLive(s: Session) {
 
   function showBanner(c: ChannelSummary) {
     const gen = ++bannerGen;
+    timeline.hide();
     bannerChannel = c;
     bannerProgs = [];
     bannerNow = null;
@@ -354,6 +385,7 @@ async function showLive(s: Session) {
     const c = channels[idx];
     const p = player.currentItem;
     banner.hidden = true;
+    timeline.hide();
     const head = h('div', { className: 'banner-ch' }, h('span', { className: 'num' }, String(c.number)), h('span', {}, c.name));
     const body = h('div', { className: 'info-body' });
     info.replaceChildren(head, body);
@@ -549,6 +581,11 @@ async function showLive(s: Session) {
   };
   void phone.start();
 
+  okHold = () => {
+    const busy = [pairing, pinBox, settings, dialog, info].some((x) => !x.hidden);
+    return busy || guide.isOpen ? null : () => keyHandler?.('guide');
+  };
+
   keyHandler = (key, d) => {
     if (!pairing.hidden) {
       if (key === 'back' || key === 'ok') pairing.hidden = true;
@@ -570,6 +607,12 @@ async function showLive(s: Session) {
       guide.handle(key);
       return;
     }
+    // Left and Right rewind and fast forward, except while the banner is up: there they step through later programmes.
+    if (banner.hidden) {
+      if (key === 'left') key = 'rewind';
+      else if (key === 'right') key = 'forward';
+    }
+    if (key === 'back' && timeline.visible) return timeline.hide();
     switch (key) {
       // Down and CH+ go to the next number, as in the guide list; Up and CH- go back.
       case 'down':
@@ -578,18 +621,23 @@ async function showLive(s: Session) {
       case 'up':
       case 'chdown':
         return tune(idx - 1);
-      case 'ok':
       case 'guide':
         banner.hidden = true;
+        timeline.hide();
         return void guide.open(channels[idx].id);
       case 'digit':
         return digit(d!);
+      case 'ok':
       case 'pause':
-        return player.pause();
       case 'play':
-        return player.resume();
       case 'playpause':
-        return player.togglePause();
+      case 'rewind':
+      case 'forward':
+        banner.hidden = true;
+        if (key === 'rewind' || key === 'forward') timeline.move(key === 'rewind' ? -1 : 1);
+        else if (key === 'playpause' || key === 'ok') timeline.toggle();
+        else timeline.setPaused(key === 'pause');
+        return;
       case 'red':
       case 'info':
         return showInfo();
@@ -601,7 +649,6 @@ async function showLive(s: Session) {
         return;
       case 'left':
       case 'right':
-        if (banner.hidden || bannerChannel?.id !== channels[idx].id) return showBanner(channels[idx]);
         return stepBanner(key === 'left' ? -1 : 1);
       case 'back':
         choice = 0;
@@ -615,8 +662,10 @@ async function showLive(s: Session) {
 
   // The TV suspends the app in the background: catch up with the schedule on return.
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) player.stop();
-    else void player.tune(channels[idx]);
+    if (document.hidden) {
+      timeline.hide();
+      player.stop();
+    } else void player.tune(channels[idx]);
   });
 
   tune(idx);

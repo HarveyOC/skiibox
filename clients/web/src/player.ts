@@ -85,6 +85,10 @@ export class ChannelPlayer {
   /** When the current ad or ident started loading or stalled; its wait is added to the lag once it plays. */
   private stalledAt: number | null = null;
   private pausedAt: number | null = null;
+  /** This viewer paused, rewound or fast forwarded, so programmes also wait for loading instead of keeping to the clock. */
+  private shifted = false;
+  /** Between asking what's on and playing it: `item` may be the previous one. */
+  private stale = true;
   private hls: Hls | null = null;
   private transcodeSession: string | null = null;
   private generation = 0;
@@ -155,14 +159,15 @@ export class ChannelPlayer {
       this.stalledAt = null;
       if (!this.inFull() || waited <= 0) return;
       this.lagMs += waited;
-      this.catchUpMs += waited;
+      if (!this.shifted) this.catchUpMs += waited;
       clearTimeout(this.timer);
       this.timer = window.setTimeout(() => this.refresh(), Math.max(0, this.item!.end - this.now()));
     });
   }
 
   private inFull() {
-    return this.item?.kind === 'ad' || this.item?.kind === 'ident';
+    const kind = this.item?.kind;
+    return kind === 'ad' || kind === 'ident' || (kind === 'programme' && this.shifted && this.channel?.kind !== 'radio');
   }
 
   /** Server time, corrected for this device's clock. */
@@ -175,11 +180,56 @@ export class ChannelPlayer {
     return this.wall() - this.lagMs;
   }
 
+  /** The schedule time on screen: stands still while paused or loading. */
+  get position() {
+    return (this.pausedAt ?? this.stalledAt ?? this.wall()) - this.lagMs;
+  }
+
+  /** The shared schedule's time. */
+  get liveTime() {
+    return this.wall();
+  }
+
+  /** Something from the tuned channel is loaded, so pausing and seeking make sense. */
+  get ready() {
+    return !!this.channel && !this.stale;
+  }
+
+  /**
+   * Rewind or fast forward to a schedule time, for this viewer only, and play from there.
+   * It can be ahead of the shared schedule. As with skipping ads, changing channel rejoins it.
+   */
+  seek(t: number) {
+    if (!this.channel) return;
+    this.pausedAt = null;
+    this.pauseIcon.hidden = true;
+    this.stalledAt = null;
+    this.catchUpMs = 0;
+    this.shifted = true;
+    this.lagMs = this.wall() - t;
+    const item = this.item;
+    const offset = item ? (t - item.start) / 1000 : 0;
+    const v = this.video;
+    // Within the file that's already open, just move along it. Anything else is loaded afresh.
+    const open = !this.stale && item && this.np && t >= item.start && t < item.end && v.readyState >= 1 && offset < v.duration;
+    if (!open) return void this.refresh();
+    clearTimeout(this.timer);
+    this.clearOverlays();
+    this.stalledAt = this.wall();
+    v.hidden = false;
+    v.currentTime = offset;
+    void v.play().catch(() => {});
+    this.timer = window.setTimeout(() => this.refresh(), Math.max(0, item.end - this.now()));
+    this.scheduleOverlays(this.np!);
+  }
+
   async tune(channel: ChannelSummary) {
     this.channel = channel;
     // Changing channel rejoins the shared schedule.
     this.lagMs = 0;
     this.catchUpMs = 0;
+    this.shifted = false;
+    this.stale = true;
     this.pausedAt = null;
     this.pauseIcon.hidden = true;
     this.logo.src = channel.assets.overlayLogo ?? channel.logoUrl ?? '';
@@ -205,6 +255,7 @@ export class ChannelPlayer {
     this.clearOverlays();
     this.channel = null;
     this.item = null;
+    this.stale = true;
     this.clearVideo();
     this.radio.stop();
     this.stopMusic();
@@ -216,6 +267,10 @@ export class ChannelPlayer {
   pause() {
     if (!this.channel || this.paused) return;
     this.pausedAt = this.wall();
+    this.shifted = true;
+    // Paused while loading: count the wait so far, and leave the rest to the pause.
+    if (this.stalledAt !== null) this.lagMs += this.pausedAt - this.stalledAt;
+    this.stalledAt = null;
     clearTimeout(this.timer);
     this.clearOverlays();
     this.video.pause();
@@ -229,17 +284,13 @@ export class ChannelPlayer {
     this.lagMs += this.wall() - this.pausedAt;
     this.pausedAt = null;
     this.pauseIcon.hidden = true;
-    if (!this.item || !this.np) return void this.refresh();
-    void this.video.play().catch(() => {});
+    if (this.stale || !this.item || !this.np) return void this.refresh();
+    if (this.inFull() && !this.video.hidden && this.video.readyState < 3) this.stalledAt = this.wall();
+    if (!this.video.hidden) void this.video.play().catch(() => {});
     this.radio.resume();
     if (this.music.src) void this.music.play().catch(() => {});
     this.timer = window.setTimeout(() => this.refresh(), Math.max(0, this.item.end - this.now()));
     this.scheduleOverlays(this.np);
-  }
-
-  togglePause() {
-    if (this.paused) this.resume();
-    else this.pause();
   }
 
   /** Asks the server what's on at this viewer's point and plays it. Called on tune and at the end of every item. */
@@ -247,6 +298,7 @@ export class ChannelPlayer {
     const gen = ++this.generation;
     clearTimeout(this.timer);
     this.clearOverlays();
+    this.stale = true;
     if (!this.channel || this.paused) return;
     let np: NowPlaying;
     try {
@@ -258,11 +310,11 @@ export class ChannelPlayer {
       if (gen === this.generation) this.timer = window.setTimeout(() => this.refresh(), 3000);
       return;
     }
-    if (gen !== this.generation) return;
+    if (gen !== this.generation || this.paused) return;
     const item = np.item;
     // Skipping: jump to the end of this item and run ahead of the schedule.
     const hidden = item?.jellyfinId && (item.kind === 'programme' || item.kind === 'ad') && !(await this.canSee(item.jellyfinId));
-    if (gen !== this.generation) return;
+    if (gen !== this.generation || this.paused) return;
     if (item && (hidden || this.prefs.skip.includes(item.kind))) {
       if (skips >= 50) {
         this.showCard(ch_name(this.channel), ['Nothing you can watch here right now']);
@@ -280,6 +332,7 @@ export class ChannelPlayer {
     const ch = this.channel!;
     this.item = item;
     this.np = np;
+    this.stale = false;
     this.stalledAt = null;
     const next = np.upcoming[0];
     this.catchUp(item);
@@ -313,6 +366,7 @@ export class ChannelPlayer {
           this.clearVideo();
           this.card.hidden = true;
           this.video.hidden = false;
+          if (this.inFull()) this.stalledAt = this.wall();
           void this.fallback(true);
           break;
         }
@@ -524,7 +578,7 @@ export class ChannelPlayer {
     const seek = () => {
       if (gen !== this.generation) return;
       if (offsetMs > 1000) this.video.currentTime = offsetMs / 1000;
-      void this.video.play().catch(() => {});
+      if (!this.paused) void this.video.play().catch(() => {});
     };
     this.video.addEventListener('loadedmetadata', seek, { once: true });
   }
@@ -558,7 +612,7 @@ export class ChannelPlayer {
       if (gen !== this.generation) return;
       this.transcodeSession = info.PlaySessionId;
       const url = this.opts.jellyfinUrl + path;
-      const startSec = Math.max(0, (this.now() - item.start) / 1000);
+      const startSec = Math.max(0, (this.position - item.start) / 1000);
       this.video.removeAttribute('src');
       if (this.video.canPlayType('application/vnd.apple.mpegurl')) {
         this.video.src = url;
@@ -566,7 +620,7 @@ export class ChannelPlayer {
           'loadedmetadata',
           () => {
             this.video.currentTime = startSec;
-            void this.video.play().catch(() => {});
+            if (!this.paused) void this.video.play().catch(() => {});
           },
           { once: true },
         );
@@ -577,7 +631,9 @@ export class ChannelPlayer {
         this.hls = hls;
         hls.loadSource(url);
         hls.attachMedia(this.video);
-        hls.on(HlsJs.Events.MANIFEST_PARSED, () => void this.video.play().catch(() => {}));
+        hls.on(HlsJs.Events.MANIFEST_PARSED, () => {
+          if (!this.paused) void this.video.play().catch(() => {});
+        });
         hls.on(HlsJs.Events.ERROR, (_e, data) => {
           if (data.fatal && gen === this.generation) this.showCard(label(item), ["This can't play right now"]);
         });
@@ -593,6 +649,7 @@ export class ChannelPlayer {
 
   /** The file ended before its slot did: show black until the next item. */
   private blank() {
+    this.stalledAt = null;
     this.video.hidden = true;
   }
 
@@ -614,6 +671,7 @@ export class ChannelPlayer {
 
   private showCard(title: string, lines: string[], kind: 'bumper' | 'standby' | 'error' = 'error') {
     this.clearVideo();
+    this.stalledAt = null;
     this.video.hidden = true;
     this.card.hidden = false;
     this.card.className = `card ${kind}`;

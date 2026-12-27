@@ -4,8 +4,10 @@ import { randomUUID } from 'node:crypto';
 import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastify';
 import multipart from '@fastify/multipart';
 import fastifyStatic from '@fastify/static';
-import type { AssetSlot, ChannelSummary, ThemeList, GuideChannel, LoginResponse, NowPlaying, ScheduleKind, ProgrammeInfo } from '@skiibox/shared';
+import type { AssetSlot, SkiifaxPage, TownMatch, ChannelSummary, ThemeList, GuideChannel, LoginResponse, NowPlaying, ScheduleKind, ProgrammeInfo } from '@skiibox/shared';
 import { Auth } from './auth.js';
+import { Skiifax } from './skiifax/index.js';
+import { DEFAULT_PLACE, type GetText } from './skiifax/sources.js';
 import type { Config } from './config.js';
 import { Store, toPublicChannel, toSummary } from './db.js';
 import { Jellyfin, JellyfinError } from './jellyfin.js';
@@ -35,14 +37,15 @@ export interface App {
   loudness: LoudnessQueue;
 }
 
-export async function buildApp(config: Config, opts: FastifyServerOptions & { now?: () => number; measure?: Measure } = {}): Promise<App> {
-  const { now = Date.now, measure, ...fastifyOpts } = opts;
+export async function buildApp(config: Config, opts: FastifyServerOptions & { now?: () => number; measure?: Measure; skiifaxFetch?: GetText } = {}): Promise<App> {
+  const { now = Date.now, measure, skiifaxFetch, ...fastifyOpts } = opts;
   const server = Fastify({ logger: true, ...fastifyOpts });
   const store = new Store(config.dataDir);
   const media = new MediaStore(config.dataDir);
   const jf = new Jellyfin(config.jellyfinUrl, config.jellyfinApiKey);
   const auth = new Auth(jf);
   const scheduler = new Scheduler(store, jf, server.log, config.timeZone, now);
+  const skiifax = new Skiifax(config.timeZone, (m) => server.log.warn(m), skiifaxFetch, now);
   // Ads and idents get measured once, so loud ones can be turned down on the TV.
   const loudness = new LoudnessQueue(store, measure, (m) => server.log.warn(m));
   scheduler.onMedia = (ads, idents) =>
@@ -183,6 +186,21 @@ export async function buildApp(config: Config, opts: FastifyServerOptions & { no
       const p = validate.prefs(req.body);
       store.savePrefs(req.user.id, p);
       return p;
+    });
+
+    /** Every SKIIFAX page, laid out and ready to draw. */
+    api.get('/api/skiifax', async (req): Promise<SkiifaxPage[]> => skiifax.pages(store.getPrefs(req.user.id).weatherTown ?? DEFAULT_PLACE));
+
+    /** Towns by name, for choosing the forecast's. */
+    api.get('/api/towns', async (req, reply): Promise<TownMatch[] | void> => {
+      const q = String((req.query as { q?: string }).q ?? '').trim().slice(0, 60);
+      if (q.length < 2) return [];
+      try {
+        return await skiifax.towns(q);
+      } catch (err) {
+        req.log.warn({ err }, 'town search failed');
+        return reply.code(502).send({ error: "Couldn't search for towns. Try again shortly." });
+      }
     });
 
     /** Guide categories, in order. */

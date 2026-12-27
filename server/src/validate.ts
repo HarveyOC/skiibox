@@ -12,7 +12,7 @@ import type {
   ScreenSettings,
   Settings,
   Theme,
-  UserPrefs,
+  Town, UserPrefs,
   SortMode,
   TimeSlot,
 } from '@skiibox/shared';
@@ -293,6 +293,14 @@ export function settings(body: any): Settings {
   };
 }
 
+function town(t: any): Town {
+  const name = String(t.name ?? '').trim().slice(0, 60);
+  const lat = Number(t.lat);
+  const lon = Number(t.lon);
+  if (!name || !(Math.abs(lat) <= 90) || !(Math.abs(lon) <= 180)) throw new ValidationError('weatherTown needs a name, lat and lon');
+  return { name, lat, lon };
+}
+
 export function prefs(body: any): UserPrefs {
   if (!body || typeof body !== 'object') throw new ValidationError('Expected a JSON body');
   const flag = (k: string, d: boolean) => (body[k] === undefined ? d : !!body[k]);
@@ -305,5 +313,6 @@ export function prefs(body: any): UserPrefs {
     skipBumpers: flag('skipBumpers', false),
     favourites: list(body.favourites, 'favourites').map(String).slice(0, 500),
     reduceMotion: flag('reduceMotion', false),
+    weatherTown: body.weatherTown ? town(body.weatherTown) : null,
   };
 }

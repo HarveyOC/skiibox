@@ -320,4 +320,45 @@ export interface UserPrefs {
   favourites: string[];
   /** No animated backgrounds, fades or slides on the TV. */
   reduceMotion: boolean;
+  /** Where the SKIIFAX forecast is for, or null for London. */
+  weatherTown: Town | null;
+}
+
+export interface Town {
+  name: string;
+  lat: number;
+  lon: number;
+}
+
+/** A town found by name, with enough to tell two of the same name apart. */
+export interface TownMatch extends Town {
+  region: string;
+}
+
+// ---- SKIIFAX ----
+
+/** Teletext colours: black, red, green, yellow, blue, magenta, cyan, white. */
+export type SkiifaxColour = 'k' | 'r' | 'g' | 'y' | 'b' | 'm' | 'c' | 'w';
+
+/** Text placed on the 40-column grid. Characters U+E000–U+E03F are 2×3 block graphics (bit 0 is top left). */
+export interface SkiifaxText {
+  /** 1–23; the client draws row 0 (header) and row 24 (colour keys). */
+  row: number;
+  col: number;
+  text: string;
+  fg?: SkiifaxColour;
+  bg?: SkiifaxColour;
+  /** Double height, covering this row and the next. */
+  tall?: boolean;
+}
+
+export interface SkiifaxSubpage {
+  text: SkiifaxText[];
+  /** Pages the viewer can pick with Up, Down and OK. */
+  links: { row: number; rows: number; page: number }[];
+}
+
+export interface SkiifaxPage {
+  number: number;
+  subpages: SkiifaxSubpage[];
 }

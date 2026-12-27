@@ -32,6 +32,10 @@ clients/  TV and web clients (web/ is the browser player and TV interface, webos
    on the same Wi-Fi (or open `http://<docker-machine-ip>:8080/remote` and type the code).
 8. Several people on one TV: press Back, choose **Switch profile**, then **Add person**. Each person signs in
    once per TV. An optional PIN is under **Settings** on the TV and applies to that TV only.
+9. SKIIFAX: press the yellow button on live TV (or press Back and choose **SKIIFAX**) for news, sport and weather.
+   Type a page number, or use Up, Down and OK. Back returns to the picture.
+   Each person picks their forecast town under **Settings** on the TV. The server gets the pages from
+   BBC RSS feeds, Open-Meteo and ESPN while someone is reading, so it needs internet access.
 
 Settings, schedules, logos and idents are kept in `./data`.
 
@@ -55,6 +59,8 @@ it to stream from Jellyfin directly.
 | `GET /api/channels` | Channel list |
 | `GET /api/channels/:id/now?at=` | Current item (or the item at `at`, for viewers paused or skipping ahead), offset into it (ms) and the next items |
 | `GET /api/themes` | Theme presets, designer themes and the default |
+| `GET /api/skiifax` | Every SKIIFAX page, laid out on a 40×25 grid, with the viewer's own forecast |
+| `GET /api/towns?q=` | Towns by name, for the viewer's `weatherTown` |
 | `GET`/`PUT /api/me/prefs` | The viewer's own settings |
 | `GET /api/channels/:id/schedule?from=&to=&kinds=` | Timeline between two epoch-ms times |
 | `GET /api/guide?from=&to=` | Programmes for every channel (EPG) |

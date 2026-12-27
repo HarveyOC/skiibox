@@ -5,10 +5,12 @@ import { api, login, session, setSession, signOut, type Session } from '../api';
 import { ChannelPlayer, label } from '../player';
 import { applyTheme } from '../theme';
 import { Timeline } from '../timeline';
+import { Skiifax } from './skiifax';
 import { Guide } from './guide';
 import { keyOf, type Key } from './keys';
 import { PinPad } from './pinpad';
 import { forget, pinOf, profiles, remember, setPin, switchProfile, switching, type Profile } from './profiles';
+import { TownPicker } from './townpicker';
 import { PhoneRemote } from './remote';
 import { icon } from './icons';
 import { h, longClock, shortClock } from './util';
@@ -233,11 +235,12 @@ async function showLive(s: Session) {
     reduceMotion: () => prefs.reduceMotion,
   });
   guide.close();
+  const skiifax = new Skiifax({ api: get, reduceMotion: () => prefs.reduceMotion, message: flash });
   const dialog = h('div', { className: 'dialog', hidden: true });
   const settings = h('div', { className: 'settings', hidden: true });
   const pairing = h('div', { className: 'settings', hidden: true });
   const pinBox = h('div', { className: 'settings', hidden: true });
-  root.replaceChildren(player.el, banner, info, timeline.el, digits, toast, guide.el, dialog, settings, pairing, pinBox);
+  root.replaceChildren(player.el, banner, info, timeline.el, digits, toast, guide.el, skiifax.el, dialog, settings, pairing, pinBox);
 
   let idx = Math.max(0, channels.findIndex((c) => c.id === localStorage.getItem(LAST_CHANNEL)));
   let tuneTimer = 0;
@@ -316,6 +319,7 @@ async function showLive(s: Session) {
         h('span', {}, icon('navLeft'), icon('navRight'), 'Later'),
         h('span', {}, h('i', { className: 'key red' }), 'Info'),
         h('span', {}, h('i', { className: 'key green' }), 'Subtitles'),
+        h('span', {}, h('i', { className: 'key yellow' }), 'SKIIFAX'),
         h('span', {}, h('i', { className: 'key blue' }), 'Favourite'),
         h('span', {}, h('b', { className: 'okkey' }, 'OK'), 'Pause'),
         h('span', {}, h('b', { className: 'okkey' }, 'Hold OK'), 'Guide'),
@@ -347,6 +351,7 @@ async function showLive(s: Session) {
       h('span', {}, h('i', { className: 'key diamond-v' }), 'Channel'),
       h('span', {}, h('i', { className: 'key red' }), 'Info'),
       h('span', {}, h('i', { className: 'key green' }), 'Subtitles'),
+      h('span', {}, h('i', { className: 'key yellow' }), 'SKIIFAX'),
       h('span', {}, h('i', { className: 'key blue' }), 'Favourite'),
     );
     banner.replaceChildren(h('div', { className: 'banner-top' }, head, h('span', { className: 'banner-clock' }, longClock(Date.now()))), body, keys);
@@ -417,6 +422,12 @@ async function showLive(s: Session) {
     bannerTimeout();
   }
 
+  function openSkiifax() {
+    banner.hidden = true;
+    timeline.hide();
+    skiifax.open();
+  }
+
   function flash(text: string) {
     toast.textContent = text;
     toast.hidden = false;
@@ -457,6 +468,14 @@ async function showLive(s: Session) {
       () => {
         dialog.hidden = true;
         openSettings();
+      },
+    ],
+    [
+      // Fire TV remotes have no yellow button.
+      'SKIIFAX',
+      () => {
+        dialog.hidden = true;
+        openSkiifax();
       },
     ],
     [
@@ -515,6 +534,11 @@ async function showLive(s: Session) {
     flag('Skip "coming up next"', 'skipBumpers'),
     flag('Reduce motion', 'reduceMotion'),
     {
+      label: 'SKIIFAX weather town',
+      value: () => prefs.weatherTown?.name ?? 'London',
+      change: openTowns,
+    },
+    {
       label: 'Profile PIN on this TV',
       value: () => (pinOf(s.user.id) ? 'On' : 'Off'),
       change: () => (pinOf(s.user.id) ? setPin(s.user.id, undefined) : openPinSetup()),
@@ -559,6 +583,28 @@ async function showLive(s: Session) {
     pinPad = null;
     pinBox.hidden = true;
   }
+  const savePrefs = () => void api('PUT', '/api/me/prefs', prefs).catch(() => flash("Couldn't save settings"));
+  let towns: TownPicker | null = null;
+  function openTowns() {
+    towns = new TownPicker({
+      api: get,
+      onPick: (town) => {
+        prefs = { ...prefs, weatherTown: town };
+        savePrefs();
+        closeTowns();
+        renderSettings();
+      },
+      onBack: closeTowns,
+    });
+    pinBox.replaceChildren(towns.el);
+    pinBox.hidden = false;
+    towns.focus();
+  }
+  function closeTowns() {
+    towns = null;
+    pinBox.hidden = true;
+    pinBox.replaceChildren();
+  }
   function settingsKey(key: Key) {
     if (key === 'up') row = Math.max(0, row - 1);
     else if (key === 'down') row = Math.min(rows.length - 1, row + 1);
@@ -567,7 +613,7 @@ async function showLive(s: Session) {
       player.setPrefs(prefs);
       document.body.classList.toggle('reduce-motion', prefs.reduceMotion);
       applyTheme(themeFor(channels[idx]));
-      void api('PUT', '/api/me/prefs', prefs).catch(() => flash("Couldn't save settings"));
+      savePrefs();
     } else if (key === 'back') {
       settings.hidden = true;
       return;
@@ -582,7 +628,7 @@ async function showLive(s: Session) {
   void phone.start();
 
   okHold = () => {
-    const busy = [pairing, pinBox, settings, dialog, info].some((x) => !x.hidden);
+    const busy = [pairing, pinBox, settings, dialog, info, skiifax.el].some((x) => !x.hidden);
     return busy || guide.isOpen ? null : () => keyHandler?.('guide');
   };
 
@@ -592,6 +638,7 @@ async function showLive(s: Session) {
       return;
     }
     if (pinPad) return pinPad.handle(key, d);
+    if (towns) return towns.handle(key);
     if (!settings.hidden) return settingsKey(key);
     if (!dialog.hidden) {
       if (key === 'left') choice = Math.max(0, choice - 1);
@@ -600,6 +647,7 @@ async function showLive(s: Session) {
       else if (key === 'back') return void (dialog.hidden = true);
       return renderDialog();
     }
+    if (skiifax.isOpen && skiifax.handle(key, d)) return;
     if (!info.hidden && (key === 'back' || key === 'ok' || key === 'red' || key === 'info')) return void (info.hidden = true);
     info.hidden = true;
     if (guide.isOpen) {
@@ -643,6 +691,8 @@ async function showLive(s: Session) {
         return showInfo();
       case 'green':
         return flash(player.cycleSubtitles());
+      case 'yellow':
+        return openSkiifax();
       case 'blue':
         toggleFavourite(channels[idx].id);
         if (!banner.hidden) renderBanner();

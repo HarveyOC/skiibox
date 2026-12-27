@@ -1,17 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import type { CeefaxPage } from '@skiibox/shared';
-import { Ceefax } from '../src/ceefax/index.js';
-import { wrap } from '../src/ceefax/pages.js';
-import { DEFAULT_PLACE, parseFeed } from '../src/ceefax/sources.js';
-import { fakeSources, NOW, rss } from './ceefaxData.js';
+import type { SkiifaxPage } from '@skiibox/shared';
+import { Skiifax } from '../src/skiifax/index.js';
+import { wrap } from '../src/skiifax/pages.js';
+import { DEFAULT_PLACE, parseFeed } from '../src/skiifax/sources.js';
+import { fakeSources, NOW, rss } from './skiifaxData.js';
 
-const textOf = (pages: CeefaxPage[], n: number, sub = 0) =>
+const textOf = (pages: SkiifaxPage[], n: number, sub = 0) =>
   pages
     .find((p) => p.number === n)!
     .subpages[sub].text.map((t) => t.text)
     .join('\n');
 
-describe('ceefax', () => {
+describe('skiifax', () => {
   it('reads feeds, skipping adverts and tidying text', () => {
     const s = parseFeed(rss('news'));
     expect(s).toHaveLength(10);
@@ -27,7 +27,7 @@ describe('ceefax', () => {
   });
 
   it('lays every page out inside the grid, with links that lead somewhere', async () => {
-    const pages = await new Ceefax('Europe/London', () => {}, fakeSources, () => NOW).pages(DEFAULT_PLACE);
+    const pages = await new Skiifax('Europe/London', () => {}, fakeSources, () => NOW).pages(DEFAULT_PLACE);
     const numbers = new Set(pages.map((p) => p.number));
     expect(numbers.size).toBe(pages.length);
     for (const p of pages)
@@ -52,7 +52,7 @@ describe('ceefax', () => {
     let clock = NOW;
     let calls = 0;
     let down = false;
-    const c = new Ceefax(
+    const c = new Skiifax(
       'Europe/London',
       () => {},
       async (url) => {

@@ -1,4 +1,4 @@
-// Live data for CEEFAX: BBC RSS feeds, Open-Meteo weather and ESPN football. All free, no keys.
+// Live data for SKIIFAX: BBC RSS feeds, Open-Meteo weather and ESPN football. All free, no keys.
 
 import type { Town as Place, TownMatch } from '@skiibox/shared';
 

@@ -1,4 +1,4 @@
-import type { CeefaxPage, Town, TownMatch } from '@skiibox/shared';
+import type { SkiifaxPage, Town, TownMatch } from '@skiibox/shared';
 import { buildPages } from './pages.js';
 import * as src from './sources.js';
 
@@ -15,8 +15,8 @@ interface Entry {
   loading?: Promise<void>;
 }
 
-/** Fetches a source only when someone opens CEEFAX, and keeps it for a while so every TV shares it. */
-export class Ceefax {
+/** Fetches a source only when someone opens SKIIFAX, and keeps it for a while so every TV shares it. */
+export class Skiifax {
   private cache = new Map<string, Entry>();
 
   constructor(
@@ -38,7 +38,7 @@ export class Ceefax {
           entry.next = this.now() + ttl;
         })
         .catch((err: Error) => {
-          this.warn(`CEEFAX: couldn't load ${key}: ${err.message}`);
+          this.warn(`SKIIFAX: couldn't load ${key}: ${err.message}`);
           entry.next = this.now() + RETRY;
         })
         .finally(() => (entry.loading = undefined));
@@ -56,7 +56,7 @@ export class Ceefax {
     return src.parseTowns(await this.get(src.townsUrl(name)));
   }
 
-  async pages(place: Town): Promise<CeefaxPage[]> {
+  async pages(place: Town): Promise<SkiifaxPage[]> {
     const feed = (name: src.FeedName) => this.load(name, src.FEEDS[name], 5 * MIN, src.parseFeed);
     const [top, uk, world, sport, football, cities, forecast, matches, table] = await Promise.all([
       feed('top'),

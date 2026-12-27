@@ -1,4 +1,4 @@
-// Picks the town for the CEEFAX forecast: type a name, press OK to search, then choose from the matches.
+// Picks the town for the SKIIFAX forecast: type a name, press OK to search, then choose from the matches.
 import type { Town, TownMatch } from '@skiibox/shared';
 import type { Key } from './keys';
 import { h } from './util';

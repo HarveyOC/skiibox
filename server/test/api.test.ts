@@ -3,9 +3,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { CeefaxPage, Channel, NowPlaying, ScheduleItem } from '@skiibox/shared';
+import type { SkiifaxPage, Channel, NowPlaying, ScheduleItem } from '@skiibox/shared';
 import { buildApp, type App } from '../src/app.js';
-import { fakeSources } from './ceefaxData.js';
+import { fakeSources } from './skiifaxData.js';
 import { API_KEY, startMockJellyfin } from './mockJellyfin.js';
 
 const MIN = 60_000;
@@ -44,7 +44,7 @@ beforeAll(async () => {
       topUpIntervalMs: 0,
     },
     // ad1 is loud (-14 LUFS), the rest sit at programme level.
-    { logger: false, now: () => clock, ceefaxFetch: fakeSources, measure: async (input) => (input.includes('/Videos/ad1/') ? -14 : -24) },
+    { logger: false, now: () => clock, skiifaxFetch: fakeSources, measure: async (input) => (input.includes('/Videos/ad1/') ? -14 : -24) },
   );
   adminToken = (await req('POST', '/api/auth/login', undefined, { username: 'admin', password: 'pw' })).json().token;
   viewerToken = (await req('POST', '/api/auth/login', undefined, { username: 'viewer', password: 'pw' })).json().token;
@@ -344,12 +344,12 @@ describe('channels and schedule', () => {
   });
 });
 
-describe('ceefax', () => {
+describe('skiifax', () => {
   it("shows each viewer their own town's forecast", async () => {
     const forecast = async (token: string) =>
-      (await req('GET', '/api/ceefax', token))
+      (await req('GET', '/api/skiifax', token))
         .json()
-        .find((p: CeefaxPage) => p.number === 401)
+        .find((p: SkiifaxPage) => p.number === 401)
         .subpages[0].text.map((t: { text: string }) => t.text);
     expect(await forecast(viewerToken)).toContain('London 5-day forecast');
     const towns = (await req('GET', '/api/towns?q=Perth', viewerToken)).json();

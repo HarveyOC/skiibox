@@ -1,5 +1,5 @@
-// CEEFAX: teletext pages over the live channel, whose sound carries on. The server lays the pages out; this draws them.
-import type { CeefaxColour, CeefaxPage, CeefaxText } from '@skiibox/shared';
+// SKIIFAX: teletext pages over the live channel, whose sound carries on. The server lays the pages out; this draws them.
+import type { SkiifaxColour, SkiifaxPage, SkiifaxText } from '@skiibox/shared';
 import fontUrl from '@techandsoftware/teletext-fonts/bedstead.otf?url';
 import type { Key } from './keys';
 import { h } from './util';
@@ -12,25 +12,25 @@ const ASCENT = 0.8;
 const REFRESH_MS = 60_000;
 const SUBPAGE_MS = 15_000;
 const SEARCH_MS = 700;
-const COLOURS: Record<CeefaxColour, string> = { k: '#000', r: '#f00', g: '#0f0', y: '#ff0', b: '#00f', m: '#f0f', c: '#0ff', w: '#fff' };
-const FASTEXT: { key: Key; label: string; col: number; fg: CeefaxColour; page: number }[] = [
+const COLOURS: Record<SkiifaxColour, string> = { k: '#000', r: '#f00', g: '#0f0', y: '#ff0', b: '#00f', m: '#f0f', c: '#0ff', w: '#fff' };
+const FASTEXT: { key: Key; label: string; col: number; fg: SkiifaxColour; page: number }[] = [
   { key: 'red', label: 'News', col: 1, fg: 'r', page: 101 },
   { key: 'green', label: 'Sport', col: 11, fg: 'g', page: 300 },
   { key: 'yellow', label: 'Weather', col: 21, fg: 'y', page: 400 },
   { key: 'blue', label: 'Index', col: 33, fg: 'c', page: INDEX },
 ];
 
-interface CeefaxOptions {
+interface SkiifaxOptions {
   api: <T>(path: string) => Promise<T>;
   reduceMotion: () => boolean;
   message: (text: string) => void;
 }
 
-export class Ceefax {
+export class Skiifax {
   private canvas = h('canvas');
-  readonly el = h('div', { className: 'ceefax', hidden: true }, this.canvas);
+  readonly el = h('div', { className: 'skiifax', hidden: true }, this.canvas);
   private font: Promise<unknown> | null = null;
-  private pages: CeefaxPage[] = [];
+  private pages: SkiifaxPage[] = [];
   private error = false;
   private page = INDEX;
   private sub = 0;
@@ -42,7 +42,7 @@ export class Ceefax {
   private timers: number[] = [];
   private subShownAt = 0;
 
-  constructor(private opts: CeefaxOptions) {
+  constructor(private opts: SkiifaxOptions) {
     window.addEventListener('resize', () => this.isOpen && this.draw());
   }
 
@@ -69,7 +69,7 @@ export class Ceefax {
     clearTimeout(this.searchTimer);
   }
 
-  /** Returns false for keys live TV still handles: pause, and Guide, which closes CEEFAX first. */
+  /** Returns false for keys live TV still handles: pause, and Guide, which closes SKIIFAX first. */
   handle(key: Key, digit?: number): boolean {
     const fast = FASTEXT.find((f) => f.key === key);
     if (fast) this.go(fast.page);
@@ -107,7 +107,7 @@ export class Ceefax {
 
   private async load() {
     try {
-      this.pages = await this.opts.api<CeefaxPage[]>('/api/ceefax');
+      this.pages = await this.opts.api<SkiifaxPage[]>('/api/skiifax');
       this.error = false;
     } catch {
       this.error = !this.pages.length;
@@ -194,7 +194,7 @@ export class Ceefax {
     const x0 = Math.floor((w - cw * COLS) / 2);
     const y0 = Math.floor((ht - ch * ROWS) / 2);
 
-    const put = (t: CeefaxText) => {
+    const put = (t: SkiifaxText) => {
       const rows = t.tall ? 2 : 1;
       const chars = [...t.text].slice(0, COLS - t.col);
       const x = x0 + t.col * cw;
@@ -232,7 +232,7 @@ export class Ceefax {
     const found = this.current && !this.searching;
     const shown = found ? this.page : 100 + (Math.floor(Date.now() / 50) % 800);
     put({ row: 0, col: 1, text: `P${this.typed ? this.typed.padEnd(3, '-') : this.page}` });
-    put({ row: 0, col: 8, text: `CEEFAX ${Math.floor(shown / 100)} ${shown} ${date}`, fg: found ? 'w' : 'g' });
+    put({ row: 0, col: 7, text: `SKIIFAX ${Math.floor(shown / 100)} ${shown} ${date}`, fg: found ? 'w' : 'g' });
     put({ row: 0, col: 32, text: `${two(now.getHours())}:${two(now.getMinutes())}/${two(now.getSeconds())}`, fg: 'y' });
 
     if (found) {

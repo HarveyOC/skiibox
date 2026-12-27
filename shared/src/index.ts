@@ -320,7 +320,7 @@ export interface UserPrefs {
   favourites: string[];
   /** No animated backgrounds, fades or slides on the TV. */
   reduceMotion: boolean;
-  /** Where the CEEFAX forecast is for, or null for London. */
+  /** Where the SKIIFAX forecast is for, or null for London. */
   weatherTown: Town | null;
 }
 
@@ -335,30 +335,30 @@ export interface TownMatch extends Town {
   region: string;
 }
 
-// ---- CEEFAX ----
+// ---- SKIIFAX ----
 
 /** Teletext colours: black, red, green, yellow, blue, magenta, cyan, white. */
-export type CeefaxColour = 'k' | 'r' | 'g' | 'y' | 'b' | 'm' | 'c' | 'w';
+export type SkiifaxColour = 'k' | 'r' | 'g' | 'y' | 'b' | 'm' | 'c' | 'w';
 
 /** Text placed on the 40-column grid. Characters U+E000–U+E03F are 2×3 block graphics (bit 0 is top left). */
-export interface CeefaxText {
+export interface SkiifaxText {
   /** 1–23; the client draws row 0 (header) and row 24 (colour keys). */
   row: number;
   col: number;
   text: string;
-  fg?: CeefaxColour;
-  bg?: CeefaxColour;
+  fg?: SkiifaxColour;
+  bg?: SkiifaxColour;
   /** Double height, covering this row and the next. */
   tall?: boolean;
 }
 
-export interface CeefaxSubpage {
-  text: CeefaxText[];
+export interface SkiifaxSubpage {
+  text: SkiifaxText[];
   /** Pages the viewer can pick with Up, Down and OK. */
   links: { row: number; rows: number; page: number }[];
 }
 
-export interface CeefaxPage {
+export interface SkiifaxPage {
   number: number;
-  subpages: CeefaxSubpage[];
+  subpages: SkiifaxSubpage[];
 }

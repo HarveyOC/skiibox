@@ -1,5 +1,5 @@
-// Stand-ins for the live CEEFAX sources, in the shapes they return.
-import { CITIES } from '../src/ceefax/sources.js';
+// Stand-ins for the live SKIIFAX sources, in the shapes they return.
+import { CITIES } from '../src/skiifax/sources.js';
 
 export const NOW = Date.UTC(2026, 11, 27, 16, 50);
 const DAY = 86_400_000;

@@ -1,8 +1,8 @@
-// Lays the live data out as CEEFAX pages on a 40×25 grid.
-import type { CeefaxColour, CeefaxPage, CeefaxSubpage, CeefaxText, Town as Place } from '@skiibox/shared';
+// Lays the live data out as SKIIFAX pages on a 40×25 grid.
+import type { SkiifaxColour, SkiifaxPage, SkiifaxSubpage, SkiifaxText, Town as Place } from '@skiibox/shared';
 import { type CityWeather, type DayWeather, type FeedName, type Match, type Story, type TableRow, weatherWord } from './sources.js';
 
-export interface CeefaxData {
+export interface SkiifaxData {
   /** Null where a source couldn't be reached. */
   feeds: Record<FeedName, Story[] | null>;
   cities: CityWeather[] | null;
@@ -28,6 +28,7 @@ const FONT: Record<string, string[]> = {
   E: ['111', '100', '110', '100', '111'],
   F: ['111', '100', '110', '100', '100'],
   H: ['101', '101', '111', '101', '101'],
+  I: ['1', '1', '1', '1', '1'],
   K: ['101', '101', '110', '101', '101'],
   L: ['100', '100', '100', '100', '111'],
   N: ['1001', '1101', '1011', '1001', '1001'],
@@ -43,7 +44,7 @@ const FONT: Record<string, string[]> = {
 };
 const DOT_ROW = [0, 0, 1, 2, 2, 3, 3, 4, 4];
 
-function banner(word: string, fg: CeefaxColour, bg: CeefaxColour): CeefaxText[] {
+function banner(word: string, fg: SkiifaxColour, bg: SkiifaxColour): SkiifaxText[] {
   const dots = [0, 1, 2, 3, 4].map((y) => [...word].map((c) => FONT[c][y]).join('0'));
   return [0, 1, 2].map((r) => {
     let text = '';
@@ -114,10 +115,10 @@ function wrapTo(text: string, width: number, max: number): string[] {
   return [...lines.slice(0, max - 1), `${last.slice(0, width - 3).trimEnd()}...`];
 }
 
-const sub = (text: CeefaxText[], links: CeefaxSubpage['links'] = []): CeefaxSubpage => ({ text, links });
-const unavailable = (what: string): CeefaxText[] => [
+const sub = (text: SkiifaxText[], links: SkiifaxSubpage['links'] = []): SkiifaxSubpage => ({ text, links });
+const unavailable = (what: string): SkiifaxText[] => [
   { row: 9, col: 1, text: `${what} not available`, fg: 'y', tall: true },
-  { row: 12, col: 1, text: "CEEFAX can't reach this service.", fg: 'w' },
+  { row: 12, col: 1, text: "SKIIFAX can't reach this service.", fg: 'w' },
   { row: 13, col: 1, text: 'It will try again shortly.', fg: 'w' },
 ];
 
@@ -128,8 +129,8 @@ interface Section {
   feed: FeedName;
   word: string;
   title: string;
-  fg: CeefaxColour;
-  bg: CeefaxColour;
+  fg: SkiifaxColour;
+  bg: SkiifaxColour;
 }
 
 const SECTIONS: Section[] = [
@@ -140,12 +141,12 @@ const SECTIONS: Section[] = [
   { page: 320, feed: 'football', word: 'FOOTBALL', title: 'Football news', fg: 'y', bg: 'g' },
 ];
 
-function sectionPages(s: Section, stories: Story[] | null, dates: Dates): CeefaxPage[] {
+function sectionPages(s: Section, stories: Story[] | null, dates: Dates): SkiifaxPage[] {
   const top = banner(s.word, s.fg, s.bg);
   if (!stories?.length) return [{ number: s.page, subpages: [sub([...top, ...unavailable(s.title)])] }];
   const shown = stories.slice(0, STORIES);
-  const list: CeefaxText[] = [];
-  const links: CeefaxSubpage['links'] = [];
+  const list: SkiifaxText[] = [];
+  const links: SkiifaxSubpage['links'] = [];
   shown.forEach((story, i) => {
     const row = 5 + i * 2;
     const page = s.page + 1 + i;
@@ -153,7 +154,7 @@ function sectionPages(s: Section, stories: Story[] | null, dates: Dates): Ceefax
     list.push({ row, col: 36, text: String(page), fg: 'y' });
     links.push({ row, rows: 2, page });
   });
-  const pages: CeefaxPage[] = [{ number: s.page, subpages: [sub([...top, ...list], links)] }];
+  const pages: SkiifaxPage[] = [{ number: s.page, subpages: [sub([...top, ...list], links)] }];
   shown.forEach((story, i) => {
     const text = [...top];
     let row = 5;
@@ -183,12 +184,12 @@ class Dates {
 }
 
 /** Groups matches under their day, over as many subpages as they need. */
-function matchSubpages(title: string, matches: Match[] | null, empty: string, dates: Dates): CeefaxSubpage[] {
-  const head: CeefaxText[] = [...banner('FOOTBALL', 'y', 'g'), { row: 4, col: 1, text: title, fg: 'g' }];
+function matchSubpages(title: string, matches: Match[] | null, empty: string, dates: Dates): SkiifaxSubpage[] {
+  const head: SkiifaxText[] = [...banner('FOOTBALL', 'y', 'g'), { row: 4, col: 1, text: title, fg: 'g' }];
   if (!matches) return [sub([...head, ...unavailable('Football')])];
   if (!matches.length) return [sub([...head, { row: 9, col: 1, text: empty, fg: 'w' }])];
-  const out: CeefaxText[][] = [];
-  let text: CeefaxText[] = [];
+  const out: SkiifaxText[][] = [];
+  let text: SkiifaxText[] = [];
   let row = 99;
   let day = '';
   for (const m of matches) {
@@ -216,7 +217,7 @@ function matchSubpages(title: string, matches: Match[] | null, empty: string, da
   return out.map((t) => sub(t));
 }
 
-function tablePage(table: TableRow[] | null): CeefaxSubpage {
+function tablePage(table: TableRow[] | null): SkiifaxSubpage {
   if (!table?.length) return sub([...banner('FOOTBALL', 'y', 'g'), ...unavailable('League table')]);
   const line = (pos: string, team: string, ...n: string[]) =>
     `${pos.padStart(2)} ${team.slice(0, 14).padEnd(14)}${n.map((x, i) => x.padStart(i === 4 ? 5 : i === 5 ? 4 : 3)).join('')}`;
@@ -225,7 +226,7 @@ function tablePage(table: TableRow[] | null): CeefaxSubpage {
     { row: 1, col: 0, text: ' PREMIER LEAGUE TABLE'.padEnd(WIDTH), fg: 'k', bg: 'g' },
     { row: 3, col: 1, text: line('', '', 'P', 'W', 'D', 'L', 'GD', 'Pts'), fg: 'g' },
     ...table.slice(0, 20).map(
-      (t, i): CeefaxText => ({
+      (t, i): SkiifaxText => ({
         row: 4 + i,
         col: 1,
         text: line(String(t.position), t.team, ...[t.played, t.won, t.drawn, t.lost].map(String), `${t.goalDifference > 0 ? '+' : ''}${t.goalDifference}`, String(t.points)),
@@ -239,10 +240,10 @@ function tablePage(table: TableRow[] | null): CeefaxSubpage {
 
 const deg = (n: number) => `${n}°C`;
 
-function mapPage(cities: CityWeather[] | null): CeefaxSubpage {
+function mapPage(cities: CityWeather[] | null): SkiifaxSubpage {
   const head = banner('WEATHER', 'y', 'b');
   if (!cities) return sub([...head, ...unavailable('Weather')]);
-  const text: CeefaxText[] = [...head, { row: 5, col: 1, text: 'UK weather now', fg: 'y', tall: true }];
+  const text: SkiifaxText[] = [...head, { row: 5, col: 1, text: 'UK weather now', fg: 'y', tall: true }];
   MAP.forEach((hex, r) => text.push({ row: MAP_ROW + r, col: MAP_COL, text: hex.match(/../g)!.map((h) => (h === '00' ? ' ' : block(parseInt(h, 16)))).join(''), fg: 'g' }));
   let row = 8;
   for (const c of cities.filter((x) => MAP_CITIES.includes(x.place.name))) {
@@ -256,10 +257,10 @@ function mapPage(cities: CityWeather[] | null): CeefaxSubpage {
   return sub(text);
 }
 
-function forecastPage(place: Place, days: DayWeather[] | null): CeefaxSubpage {
+function forecastPage(place: Place, days: DayWeather[] | null): SkiifaxSubpage {
   const head = banner('WEATHER', 'y', 'b');
   if (!days) return sub([...head, ...unavailable('Forecast')]);
-  const text: CeefaxText[] = [...head, { row: 5, col: 1, text: `${place.name} 5-day forecast`.slice(0, 38), fg: 'y', tall: true }];
+  const text: SkiifaxText[] = [...head, { row: 5, col: 1, text: `${place.name} 5-day forecast`.slice(0, 38), fg: 'y', tall: true }];
   days.slice(0, 5).forEach((d, i) => {
     const row = 8 + i * 3;
     const name = new Date(`${d.date}T12:00Z`).toLocaleDateString('en-GB', { weekday: 'long', timeZone: 'UTC' });
@@ -273,13 +274,13 @@ function forecastPage(place: Place, days: DayWeather[] | null): CeefaxSubpage {
   return sub(text);
 }
 
-function citiesPage(cities: CityWeather[] | null): CeefaxSubpage {
+function citiesPage(cities: CityWeather[] | null): SkiifaxSubpage {
   const head = banner('WEATHER', 'y', 'b');
   if (!cities) return sub([...head, ...unavailable('Weather')]);
   return sub([
     ...head,
     { row: 5, col: 1, text: 'UK cities now', fg: 'y' },
-    ...cities.flatMap((c, i): CeefaxText[] => {
+    ...cities.flatMap((c, i): SkiifaxText[] => {
       const fg = i % 2 ? 'c' : 'w';
       return [
         { row: 7 + i, col: 1, text: c.place.name, fg },
@@ -293,11 +294,11 @@ function citiesPage(cities: CityWeather[] | null): CeefaxSubpage {
 
 // ---- Index ----
 
-function indexPage(place: Place): CeefaxSubpage {
-  const text = banner('CEEFAX', 'y', 'b');
-  const links: CeefaxSubpage['links'] = [];
+function indexPage(place: Place): SkiifaxSubpage {
+  const text = banner('SKIIFAX', 'y', 'b');
+  const links: SkiifaxSubpage['links'] = [];
   let row = 5;
-  const group = (name: string, fg: CeefaxColour, items: [string, number][]) => {
+  const group = (name: string, fg: SkiifaxColour, items: [string, number][]) => {
     text.push({ row: row++, col: 1, text: name, fg });
     for (const [label, page] of items) {
       text.push({ row, col: 3, text: `${label} `.padEnd(32, '.'), fg: 'w' });
@@ -313,10 +314,10 @@ function indexPage(place: Place): CeefaxSubpage {
   return sub(text, links);
 }
 
-export function buildPages(d: CeefaxData, timeZone: string): CeefaxPage[] {
+export function buildPages(d: SkiifaxData, timeZone: string): SkiifaxPage[] {
   const dates = new Dates(timeZone);
   const started = d.matches && d.matches.filter((m) => m.state !== 'pre').sort((a, b) => dayStart(b) - dayStart(a) || a.kickOff - b.kickOff);
-  const pages: CeefaxPage[] = [
+  const pages: SkiifaxPage[] = [
     { number: 100, subpages: [indexPage(d.place)] },
     ...SECTIONS.flatMap((s) => sectionPages(s, d.feeds[s.feed], dates)),
     { number: 340, subpages: matchSubpages('Premier League results', started, 'No matches in the last week.', dates) },

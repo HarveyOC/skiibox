@@ -7,4 +7,4 @@ data/
 *.apk
 *.keystore
 *.idsig
-clients/firetv/build/
+clients/androidtv/build/

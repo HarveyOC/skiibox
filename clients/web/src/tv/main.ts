@@ -23,6 +23,9 @@ import './tv.css';
 const root = document.getElementById('root')!;
 /** Opened by the admin theme designer in a frame: shows the guide and takes themes by message. */
 const PREVIEW = new URLSearchParams(location.search).has('preview');
+/** The Fire TV and Google TV app adds its name to the user agent. Those remotes have no colour or Info buttons. */
+const ANDROID_TV = /skiibox-(androidtv|firetv)/.test(navigator.userAgent);
+document.body.classList.toggle('no-colour-keys', ANDROID_TV);
 const LAST_CHANNEL = 'skiibox.tv.lastChannel';
 let keyHandler: ((key: Key, digit?: number) => void) | null = null;
 /** On live TV a short OK pauses and a held OK opens the guide. Gives the hold's action, or null when OK acts at once. */
@@ -323,6 +326,7 @@ async function showLive(s: Session) {
         h('span', {}, h('i', { className: 'key blue' }), 'Favourite'),
         h('span', {}, h('b', { className: 'okkey' }, 'OK'), 'Pause'),
         h('span', {}, h('b', { className: 'okkey' }, 'Hold OK'), 'Guide'),
+        ...(ANDROID_TV ? [h('span', {}, h('b', { className: 'okkey' }, 'Back'), 'More')] : []),
       ),
     );
     banner.replaceChildren(h('div', { className: 'mb-artbox' }, bannerArt, icon('tv', 'mb-ph')), main);
@@ -353,6 +357,7 @@ async function showLive(s: Session) {
       h('span', {}, h('i', { className: 'key green' }), 'Subtitles'),
       h('span', {}, h('i', { className: 'key yellow' }), 'SKIIFAX'),
       h('span', {}, h('i', { className: 'key blue' }), 'Favourite'),
+      ...(ANDROID_TV ? [h('span', {}, h('b', { className: 'okkey' }, 'Back'), 'More')] : []),
     );
     banner.replaceChildren(h('div', { className: 'banner-top' }, head, h('span', { className: 'banner-clock' }, longClock(Date.now()))), body, keys);
   }
@@ -461,8 +466,16 @@ async function showLive(s: Session) {
 
   // Back on live TV: exit, switch profile, sign out or cancel.
   let choice = 0;
+  const fromDialog = (label: string, key: Key): [string, () => void] => [
+    label,
+    () => {
+      dialog.hidden = true;
+      keyHandler?.(key);
+    },
+  ];
   const options: [string, () => void][] = [
     ['Cancel', () => (dialog.hidden = true)],
+    ...(ANDROID_TV ? [fromDialog('Info', 'info'), fromDialog('Subtitles', 'green'), fromDialog('Favourite', 'blue')] : []),
     [
       'Settings',
       () => {
@@ -471,7 +484,7 @@ async function showLive(s: Session) {
       },
     ],
     [
-      // Fire TV remotes have no yellow button.
+      // Fire TV and Google TV remotes have no yellow button.
       'SKIIFAX',
       () => {
         dialog.hidden = true;
@@ -504,9 +517,11 @@ async function showLive(s: Session) {
       },
     ],
   ];
+  /** Buttons per row, matching .dialog-buttons.grid. */
+  const DIALOG_COLS = 5;
   function renderDialog() {
     dialog.replaceChildren(
-      h('div', { className: 'dialog-box' }, h('h2', {}, 'Exit skiibox?'), h('div', { className: 'dialog-buttons' }, ...options.map(([t], i) => h('span', { className: i === choice ? 'focus' : '' }, t)))),
+      h('div', { className: 'dialog-box' }, h('h2', {}, 'Exit skiibox?'), h('div', { className: 'dialog-buttons' + (ANDROID_TV ? ' grid' : '') }, ...options.map(([t], i) => h('span', { className: i === choice ? 'focus' : '' }, t)))),
     );
   }
 
@@ -643,6 +658,8 @@ async function showLive(s: Session) {
     if (!dialog.hidden) {
       if (key === 'left') choice = Math.max(0, choice - 1);
       else if (key === 'right') choice = Math.min(options.length - 1, choice + 1);
+      else if (ANDROID_TV && key === 'up' && choice >= DIALOG_COLS) choice -= DIALOG_COLS;
+      else if (ANDROID_TV && key === 'down' && choice + DIALOG_COLS < options.length) choice += DIALOG_COLS;
       else if (key === 'ok') return options[choice][1]();
       else if (key === 'back') return void (dialog.hidden = true);
       return renderDialog();

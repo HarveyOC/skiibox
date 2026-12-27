@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Builds clients/firetv/skiibox-firetv.apk without Android Studio.
+# Builds clients/androidtv/skiibox-androidtv.apk without Android Studio.
 # Needs: JDK 17+, aapt, dalvik-exchange (dx), zipalign, apksigner
 #   (Debian/Ubuntu: apt install aapt dalvik-exchange zipalign apksigner)
 # and an Android platform jar (API 34): ANDROID_JAR=/path/to/android.jar.
-# Signs with KEYSTORE (default: firetv/skiibox.keystore, created if missing). Keep that file:
-# an update must be signed with the same key, or Fire TV makes you uninstall first.
+# Signs with KEYSTORE (default: androidtv/skiibox.keystore, created if missing). Keep that file:
+# an update must be signed with the same key, or the TV makes you uninstall first.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 app="$here/app"
@@ -30,6 +30,6 @@ if [ ! -f "$KEYSTORE" ]; then
     -alias skiibox -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=skiibox" >/dev/null
 fi
 apksigner sign --ks "$KEYSTORE" --ks-pass "pass:$STOREPASS" --ks-key-alias skiibox \
-  --out "$here/skiibox-firetv.apk" "$out/aligned.apk"
-apksigner verify "$here/skiibox-firetv.apk"
-echo "Built $here/skiibox-firetv.apk"
+  --out "$here/skiibox-androidtv.apk" "$out/aligned.apk"
+apksigner verify "$here/skiibox-androidtv.apk"
+echo "Built $here/skiibox-androidtv.apk"

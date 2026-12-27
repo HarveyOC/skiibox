@@ -60,6 +60,7 @@ body { font-family: var(--font); color: var(--text); }
 .key.green { background: #1a9a2a; }
 .key.yellow { background: #f7c600; }
 .key.blue { background: #1b33c8; }
+.no-colour-keys span:has(> .key:is(.red, .green, .yellow, .blue)) { display: none; }
 .key.diamond-h, .key.diamond-v { width: 0.9rem; height: 0.9rem; background: var(--accent); border: 0.15rem solid var(--bar-text); transform: rotate(45deg); margin: 0 0.15rem; }
 .fav::before { content: '★'; color: var(--accent); margin-left: 0.6rem; }
 
@@ -72,6 +73,7 @@ body { font-family: var(--font); color: var(--text); }
 .dialog-box { padding: 2rem 3rem; background: var(--panel-alt); border-radius: calc(var(--radius) * 2.5); text-align: center; }
 .dialog-box h2 { margin: 0 0 1.5rem; font-size: 2rem; }
 .dialog-buttons { display: flex; gap: 1rem; justify-content: center; }
+.dialog-buttons.grid { display: grid; grid-template-columns: repeat(5, auto); }
 .dialog-buttons span { padding: 0.6rem 1.4rem; border-radius: var(--radius); border: 2px solid var(--panel); font-size: 1.3rem; }
 .dialog-buttons .focus { border-color: var(--accent); background: var(--focus); color: var(--focus-text); }
 

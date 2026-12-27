@@ -8,7 +8,8 @@ The server never transcodes or encodes video.
 server/   scheduler, API and Dockerfile
 admin/    admin web UI (served by the server)
 shared/   types shared by server, admin and clients
-clients/  TV and web clients (web/ is the browser player and TV interface, webos/ the LG app)
+clients/  TV and web clients (web/ is the browser player and TV interface, webos/ the LG app,
+          androidtv/ the Fire TV and Google TV app)
 ```
 
 ## Run it
@@ -28,6 +29,7 @@ clients/  TV and web clients (web/ is the browser player and TV interface, webos
 5. Watch channels in a browser at `http://<docker-machine-ip>:8080/watch` (any Jellyfin user).
    It direct-plays from Jellyfin and asks Jellyfin to transcode only when the browser can't play a file.
 6. On an LG TV, install the webOS app: see `clients/webos/README.md`.
+   On a Fire TV or Google TV: see `clients/androidtv/README.md`.
 7. Phone remote: on the TV press Back, choose **Phone remote**, and scan the QR code with a phone
    on the same Wi-Fi (or open `http://<docker-machine-ip>:8080/remote` and type the code).
 8. Several people on one TV: press Back, choose **Switch profile**, then **Add person**. Each person signs in

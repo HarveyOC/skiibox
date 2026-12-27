@@ -20,6 +20,7 @@ export interface JfItem {
   ChildCount?: number;
   Tags?: string[];
   Overview?: string;
+  Chapters?: { StartPositionTicks: number }[];
 }
 
 export class JellyfinError extends Error {
@@ -171,9 +172,9 @@ export class Jellyfin {
     return (await this.items({ Ids: id, Fields: 'Overview' }))[0];
   }
 
-  async byIds(ids: string[]): Promise<JfItem[]> {
+  async byIds(ids: string[], fields?: string): Promise<JfItem[]> {
     const out: JfItem[] = [];
-    for (let i = 0; i < ids.length; i += 100) out.push(...(await this.items({ Ids: ids.slice(i, i + 100).join(',') })));
+    for (let i = 0; i < ids.length; i += 100) out.push(...(await this.items({ Ids: ids.slice(i, i + 100).join(','), Fields: fields })));
     return out;
   }
 }

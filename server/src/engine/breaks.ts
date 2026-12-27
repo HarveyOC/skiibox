@@ -11,6 +11,24 @@ export function nextMark(t: number, alignmentMin: number): number {
   return Math.ceil(t / step) * step;
 }
 
+/**
+ * Where to pause a film for `count` ad breaks: the chapter starts nearest to even spacing, so one break
+ * goes near the middle and two near the thirds. A break with no chapter within half a spacing of its
+ * place is left out, so a film without usable chapters plays straight through.
+ */
+export function filmBreakPoints(runtimeMs: number, chapters: number[], count: number): number[] {
+  const spacing = runtimeMs / (count + 1);
+  const points: number[] = [];
+  for (let i = 1; i <= count; i++) {
+    const ideal = i * spacing;
+    let best: number | null = null;
+    for (const c of chapters)
+      if (Math.abs(c - ideal) < spacing / 2 && (best === null || Math.abs(c - ideal) < Math.abs(best - ideal))) best = c;
+    if (best !== null) points.push(best);
+  }
+  return points;
+}
+
 function row(kind: NewScheduleRow['kind'], start: number, durationMs: number, extra: Partial<NewScheduleRow>): NewScheduleRow {
   return {
     kind,

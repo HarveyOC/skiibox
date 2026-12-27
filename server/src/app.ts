@@ -229,7 +229,7 @@ export async function buildApp(config: Config, opts: FastifyServerOptions & { no
       const ahead = store.itemsFrom(id, item ? item.end : t, 300);
       let progs = 0;
       let last = -1;
-      for (let i = 0; i < ahead.length && progs < 3; i++) if (ahead[i].kind === 'programme') (progs++, (last = i));
+      for (let i = 0; i < ahead.length && progs < 3; i++) if (ahead[i].kind === 'programme' && !ahead[i].part?.offsetMs) (progs++, (last = i));
       const cut = Math.max(10, last + 1);
       const upcoming = ahead.slice(0, cut);
       return { channelId: id, serverTime: now(), item, offsetMs: item ? t - item.start : 0, upcoming };
@@ -246,11 +246,14 @@ export async function buildApp(config: Config, opts: FastifyServerOptions & { no
     });
 
     /** EPG: programmes for every channel in a window (default: next 6 hours). */
-    /** Programmes for the guide, each stretched over the break after it so they read back to back. Off-air time stays a gap. */
+    /** Programmes for the guide, a split film as one entry, each stretched over the break after it so they read back to back. Off-air time stays a gap. */
     function guideProgrammes(channelId: string, from: number, to: number) {
       const items = store.itemsBetween(channelId, from, to + 6 * HOUR, ['programme', 'offline']);
-      return items
-        .map((p, i) => (p.kind === 'programme' && items[i + 1] ? { ...p, end: items[i + 1].start } : p))
+      const whole = items
+        .map((p) => (p.part ? { ...p, start: p.part.start, end: p.part.end } : p))
+        .filter((p, i, all) => !p.part || p.start !== all[i - 1]?.start);
+      return whole
+        .map((p, i) => (p.kind === 'programme' && whole[i + 1] ? { ...p, end: whole[i + 1].start } : p))
         .filter((p) => p.kind === 'programme' && p.start < to);
     }
 

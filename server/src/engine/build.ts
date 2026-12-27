@@ -1,10 +1,10 @@
-import type { BreakSettings, ChannelConfig, Ident } from '@skiibox/shared';
+import type { BreakSettings, ChannelConfig, FilmPart, Ident } from '@skiibox/shared';
 import type { NewScheduleRow } from '../db.js';
-import { nextMark, planBreak } from './breaks.js';
+import { filmBreakPoints, nextMark, planBreak } from './breaks.js';
 import { Picker, type Choice } from './picker.js';
 import { type ChannelEvent, type Interval, planChannel, poolKey } from './plan.js';
 import { randInt } from './rng.js';
-import { DAY, MIN, type Tz } from './time.js';
+import { DAY, fitsWindow, MIN, type Tz } from './time.js';
 import { type BuildState, emptyState, type EngineItem, type Group, type Rng } from './types.js';
 
 export interface BuildInput {
@@ -132,7 +132,7 @@ class Builder {
     const items = (this.input.pools?.get(pool) ?? []).flatMap((g) => g.items);
     const start = ev.type === 'marathon' && ev.marathon.startFrom === 'episode' ? ev.marathon.startEpisodeId : undefined;
     const item = items.find((i) => i.id === start) ?? (items.every((i) => i.id === items[0].id) ? items[0] : undefined);
-    return item && this.t + item.runtimeMs + MAX_BREAK_MS >= ev.start ? item.id : null;
+    return item && this.t + item.runtimeMs + MAX_BREAK_MS * (1 + this.filmBreaks) >= ev.start ? item.id : null;
   }
 
   // ---- Rows ----
@@ -159,15 +159,67 @@ class Builder {
     });
   }
 
-  /** Airs a programme and the break after it, both cut short at `stop`. */
-  private programme(c: Choice, stop: number) {
-    const start = this.t;
+  /** Ad breaks wanted during each film: none when breaks are off or there are no ads to show. */
+  private get filmBreaks() {
+    const { cfg, ads } = this.input;
+    return cfg.breaks.enabled && ads.length ? (cfg.breaks.filmBreaks ?? 0) : 0;
+  }
+
+  /**
+   * Splits a film around its ad breaks, or returns null to play it straight through. Breaks make it run
+   * longer, so if it would miss `fit` or its own hours, it gets fewer.
+   */
+  private splitFilm(c: Choice, fit: number) {
+    const { item, group } = c;
+    if (item.type !== 'Movie' || !item.chapters?.length) return null;
+    for (let n = this.filmBreaks; n > 0; n--) {
+      const points = filmBreakPoints(item.runtimeMs, item.chapters, n);
+      if (!points.length) continue;
+      const deck = { ids: this.state.adDeck ?? [] };
+      const parts: { offsetMs: number; start: number; end: number; after: NewScheduleRow[] }[] = [];
+      let t = this.t;
+      let offsetMs = 0;
+      for (const next of [...points, item.runtimeMs]) {
+        const end = t + next - offsetMs;
+        const after = next < item.runtimeMs ? planBreak(end, this.input.cfg.breaks, this.input.idents, this.input.ads, this.input.rng, deck) : [];
+        parts.push({ offsetMs, start: t, end, after });
+        t = after.length ? after[after.length - 1].end : end;
+        offsetMs = next;
+      }
+      if (t > fit || (group.hours && !fitsWindow(this.input.tz, group.hours, this.t, t - this.t))) continue;
+      return { parts, end: t, deck: deck.ids };
+    }
+    return null;
+  }
+
+  /** Airs a programme and the break after it, both cut short at `stop`. Ad breaks during a film never push it past `fit`. */
+  private programme(c: Choice, stop: number, fit = stop) {
+    let start = this.t;
     this.state.at = start;
     this.last = c.item.id;
+    const film = this.splitFilm(c, Math.min(stop, fit));
+    if (film) {
+      const whole = { runtimeMs: c.item.runtimeMs, start, end: film.end };
+      // These count as ad breaks, so the minimum gap starts again from the last one.
+      this.state.adDeck = film.deck;
+      this.state.gap = { ms: 0, count: 0 };
+      for (const p of film.parts) {
+        this.programmeRow(c, p.end, { offsetMs: p.offsetMs, ...whole });
+        for (const r of p.after) this.push(r);
+        start = p.start;
+      }
+    } else this.programmeRow(c, Math.min(start + c.item.runtimeMs, stop));
+    const row = this.rows[this.rows.length - 1];
+    this.breakAfter(start, stop);
+    // The next build carries on after this programme's break, so it needs the ads and minimum gap as they stand now.
+    row.state = structuredClone({ ...this.state, done: [...this.done] });
+  }
+
+  private programmeRow(c: Choice, end: number, part?: FilmPart) {
     this.push({
       kind: 'programme',
-      start,
-      end: Math.min(start + c.item.runtimeMs, stop),
+      start: this.t,
+      end,
       jellyfinId: c.item.id,
       mediaFile: null,
       title: c.item.name,
@@ -175,8 +227,13 @@ class Builder {
       season: c.item.season,
       episode: c.item.episode,
       groupKey: c.group.key,
-      state: structuredClone({ ...this.state, done: [...this.done] }),
+      state: null,
+      ...(part ? { part } : {}),
     });
+  }
+
+  /** The break after a programme that ran, or last resumed, at `start`. */
+  private breakAfter(start: number, stop: number) {
     if (this.t >= stop) return;
     const breaks: BreakSettings = this.input.cfg.breaks;
     if (!breaks.enabled) return;
@@ -226,7 +283,7 @@ class Builder {
         this.filler('standby', stop);
         continue;
       }
-      this.programme(choice, this.nextHardStop(t));
+      this.programme(choice, this.nextHardStop(t), this.nextFitStop(t));
     }
     this.state.done = [...this.done];
     return this.rows;
@@ -281,7 +338,7 @@ class Builder {
       subState.positions[g.key] = pos;
       if (m.startFrom === 'last' && mainHas) this.state.main.positions[g.key] = pos;
       this.main.aired(item.id, this.t);
-      this.programme({ group: g, item }, stop);
+      this.programme({ group: g, item }, stop, deadline);
     }
   }
 }

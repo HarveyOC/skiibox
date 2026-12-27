@@ -17,6 +17,7 @@ interface Item {
   IndexNumber?: number;
   Tags?: string[];
   Overview?: string;
+  Chapters?: { StartPositionTicks: number }[];
 }
 
 export function library(): Item[] {
@@ -26,7 +27,7 @@ export function library(): Item[] {
     { Id: 'adslib', Name: 'Ads', Type: 'CollectionFolder', ParentId: 'root', IsFolder: true },
     { Id: 'showA', Name: 'Show A', Type: 'Series', ParentId: 'tv', IsFolder: true, Overview: 'All about Show A.' },
     { Id: 'showB', Name: 'Show B', Type: 'Series', ParentId: 'tv', IsFolder: true },
-    { Id: 'm1', Name: 'Movie One', Type: 'Movie', ParentId: 'films', RunTimeTicks: ticks(90 * MIN), Overview: 'A film.' },
+    { Id: 'm1', Name: 'Movie One', Type: 'Movie', ParentId: 'films', RunTimeTicks: ticks(90 * MIN), Overview: 'A film.', Chapters: [0, 20, 44, 70].map((m) => ({ StartPositionTicks: ticks(m * MIN) })) },
     { Id: 'm2', Name: 'Movie Two', Type: 'Movie', ParentId: 'films', RunTimeTicks: ticks(100 * MIN) },
     { Id: 'cols', Name: 'Collections', Type: 'CollectionFolder', ParentId: 'root', IsFolder: true },
     { Id: 'col1', Name: 'Classics', Type: 'BoxSet', ParentId: 'cols', IsFolder: true },
@@ -128,7 +129,7 @@ export async function startMockJellyfin() {
       out = out.filter((i) => types.includes(i.Type));
     }
     if (q.SearchTerm) out = out.filter((i) => i.Name.toLowerCase().includes(q.SearchTerm.toLowerCase()));
-    return { Items: out.map(({ ParentId, ...i }) => ({ ...i, Tags: q.Fields?.includes('Tags') ? i.Tags : undefined, Overview: q.Fields?.includes('Overview') ? i.Overview : undefined })) };
+    return { Items: out.map(({ ParentId, ...i }) => ({ ...i, Tags: q.Fields?.includes('Tags') ? i.Tags : undefined, Overview: q.Fields?.includes('Overview') ? i.Overview : undefined, Chapters: q.Fields?.includes('Chapters') ? i.Chapters : undefined })) };
   });
 
   await app.listen({ port: 0, host: '127.0.0.1' });

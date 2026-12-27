@@ -273,6 +273,7 @@ export function channelConfig(body: any): ChannelConfig {
         minutes: int(b.minGap?.minutes, 1, 600, 30, 'breaks.minGap.minutes'),
         programmes: int(b.minGap?.programmes, 1, 50, 2, 'breaks.minGap.programmes'),
       },
+      filmBreaks: int(b.filmBreaks, 0, 10, 0, 'breaks.filmBreaks'),
     },
     hours: body.hours ? hours(body.hours, 'hours') : null,
     timeSlots: timeSlots(body.timeSlots),

@@ -117,6 +117,14 @@ export async function resolveSelections(jf: Jellyfin, content: ContentSelection[
   return out;
 }
 
+/** Fills in where each film's chapters start, for ad breaks during films. */
+export async function loadChapters(jf: Jellyfin, groups: Group[]) {
+  const films = groups.flatMap((g) => g.items).filter((i) => i.type === 'Movie');
+  const ids = [...new Set(films.map((f) => f.id))];
+  const chapters = new Map((await jf.byIds(ids, 'Chapters')).map((i) => [i.Id, (i.Chapters ?? []).map((c) => ticksToMs(c.StartPositionTicks))]));
+  for (const f of films) f.chapters = chapters.get(f.id);
+}
+
 export interface Ad extends EngineItem {
   tags: string[];
 }

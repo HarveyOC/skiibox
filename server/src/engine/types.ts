@@ -6,6 +6,8 @@ export interface EngineItem {
   seriesName: string | null;
   season: number | null;
   episode: number | null;
+  /** Films: where each chapter starts, in ms. Only read when the channel has ad breaks during films. */
+  chapters?: number[];
 }
 
 import type { HoursWindow } from '@skiibox/shared';

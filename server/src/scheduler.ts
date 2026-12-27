@@ -7,7 +7,7 @@ import { tzFor, type Tz } from './engine/time.js';
 import { type EngineItem, type Group, type Rng, toBuildState } from './engine/types.js';
 import type { Ident } from '@skiibox/shared';
 import type { Jellyfin } from './jellyfin.js';
-import { adsFor, loadAds, resolveGroups, resolveSelections } from './library.js';
+import { adsFor, loadAds, loadChapters, resolveGroups, resolveSelections } from './library.js';
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -79,6 +79,7 @@ export class Scheduler {
       resolveGroups(this.jf, ch),
       ch.breaks.enabled ? loadAds(this.jf, settings.adsLibraryId) : Promise.resolve([]),
     ]);
+    const channelAds = adsFor(ads, ch.breaks.adCategories);
     const pools = new Map<string, Group[]>();
     for (const s of ch.timeSlots) pools.set(poolKey.slot(s.id), await resolveSelections(this.jf, s.content, ch.includeSpecials));
     for (const m of ch.marathons) {
@@ -90,6 +91,8 @@ export class Scheduler {
     for (const b of ch.blocks)
       if (b.kind === 'swap') pools.set(poolKey.swap(b.id), await resolveSelections(this.jf, b.content, ch.includeSpecials));
 
+    if (ch.breaks.enabled && ch.breaks.filmBreaks && channelAds.length) await loadChapters(this.jf, [...groups, ...[...pools.values()].flat()]);
+
     // Re-read after the awaits: the channel may have changed meanwhile, and truncation must
     // happen against the latest schedule.
     if (mode === 'rebuild') this.store.truncateFuture(channelId, now);
@@ -98,7 +101,6 @@ export class Scheduler {
     const from = tail && tail.end > now ? tail.end : now;
     if (from >= until) return;
 
-    const channelAds = adsFor(ads, ch.breaks.adCategories);
     if (ch.breaks.enabled) this.onMedia(channelAds, ch.idents);
     const rows = buildSchedule({
       cfg: ch,

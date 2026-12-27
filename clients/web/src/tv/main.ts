@@ -3,6 +3,7 @@
 import type { ChannelSummary, NowPlaying, ProgrammeInfo, ScheduleItem, Theme, ThemeList, UserPrefs } from '@skiibox/shared';
 import { api, login, session, setSession, signOut, type Session } from '../api';
 import { ChannelPlayer, label } from '../player';
+import { comingUp, whole } from '../airings';
 import { applyTheme } from '../theme';
 import { Timeline } from '../timeline';
 import { Skiifax } from './skiifax';
@@ -380,7 +381,7 @@ async function showLive(s: Session) {
     get<NowPlaying>(`/api/channels/${c.id}/now`)
       .then((np) => {
         if (gen !== bannerGen) return;
-        bannerProgs = [np.item, ...np.upcoming].filter((p): p is ScheduleItem => p?.kind === 'programme');
+        bannerProgs = [...(np.item?.kind === 'programme' ? [whole(np.item)] : []), ...comingUp(np)];
         // During a break or off air, the first line says so.
         if (np.item?.kind !== 'programme') bannerNow = np.item && np.item.kind !== 'offline' ? 'Break' : 'Off air';
         renderBanner();
@@ -407,7 +408,7 @@ async function showLive(s: Session) {
     const se = [p.season != null ? `Series ${p.season}` : '', p.episode != null ? `Episode ${p.episode}` : ''].filter(Boolean).join(', ');
     body.append(h('div', { className: 'info-title' }, label(p)));
     if (p.seriesName && p.title !== p.seriesName) body.append(h('div', { className: 'info-ep' }, p.title));
-    body.append(h('div', { className: 'info-meta' }, [se, `${shortClock(p.start)} – ${shortClock(p.end)}`].filter(Boolean).join('  ·  ')));
+    body.append(h('div', { className: 'info-meta' }, [se, `${shortClock(whole(p).start)} – ${shortClock(whole(p).end)}`].filter(Boolean).join('  ·  ')));
     const text = h('p', { className: 'info-text' });
     body.append(text);
     if (!p.jellyfinId) return;

@@ -18,6 +18,7 @@
   "dependencies": {
     "@fontsource-variable/space-grotesk": "^5.3.1",
     "@fontsource/jetbrains-mono": "^5.3.1",
+    "@techandsoftware/teletext-fonts": "^1.0.0",
     "qrcode-generator": "^2.0.4"
   }
 }

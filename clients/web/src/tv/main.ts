@@ -5,6 +5,7 @@ import { api, login, session, setSession, signOut, type Session } from '../api';
 import { ChannelPlayer, label } from '../player';
 import { applyTheme } from '../theme';
 import { Timeline } from '../timeline';
+import { Ceefax } from './ceefax';
 import { Guide } from './guide';
 import { keyOf, type Key } from './keys';
 import { PinPad } from './pinpad';
@@ -233,11 +234,12 @@ async function showLive(s: Session) {
     reduceMotion: () => prefs.reduceMotion,
   });
   guide.close();
+  const ceefax = new Ceefax({ api: get, reduceMotion: () => prefs.reduceMotion, message: flash });
   const dialog = h('div', { className: 'dialog', hidden: true });
   const settings = h('div', { className: 'settings', hidden: true });
   const pairing = h('div', { className: 'settings', hidden: true });
   const pinBox = h('div', { className: 'settings', hidden: true });
-  root.replaceChildren(player.el, banner, info, timeline.el, digits, toast, guide.el, dialog, settings, pairing, pinBox);
+  root.replaceChildren(player.el, banner, info, timeline.el, digits, toast, guide.el, ceefax.el, dialog, settings, pairing, pinBox);
 
   let idx = Math.max(0, channels.findIndex((c) => c.id === localStorage.getItem(LAST_CHANNEL)));
   let tuneTimer = 0;
@@ -316,6 +318,7 @@ async function showLive(s: Session) {
         h('span', {}, icon('navLeft'), icon('navRight'), 'Later'),
         h('span', {}, h('i', { className: 'key red' }), 'Info'),
         h('span', {}, h('i', { className: 'key green' }), 'Subtitles'),
+        h('span', {}, h('i', { className: 'key yellow' }), 'Ceefax'),
         h('span', {}, h('i', { className: 'key blue' }), 'Favourite'),
         h('span', {}, h('b', { className: 'okkey' }, 'OK'), 'Pause'),
         h('span', {}, h('b', { className: 'okkey' }, 'Hold OK'), 'Guide'),
@@ -347,6 +350,7 @@ async function showLive(s: Session) {
       h('span', {}, h('i', { className: 'key diamond-v' }), 'Channel'),
       h('span', {}, h('i', { className: 'key red' }), 'Info'),
       h('span', {}, h('i', { className: 'key green' }), 'Subtitles'),
+      h('span', {}, h('i', { className: 'key yellow' }), 'Ceefax'),
       h('span', {}, h('i', { className: 'key blue' }), 'Favourite'),
     );
     banner.replaceChildren(h('div', { className: 'banner-top' }, head, h('span', { className: 'banner-clock' }, longClock(Date.now()))), body, keys);
@@ -417,6 +421,12 @@ async function showLive(s: Session) {
     bannerTimeout();
   }
 
+  function openCeefax() {
+    banner.hidden = true;
+    timeline.hide();
+    ceefax.open();
+  }
+
   function flash(text: string) {
     toast.textContent = text;
     toast.hidden = false;
@@ -457,6 +467,14 @@ async function showLive(s: Session) {
       () => {
         dialog.hidden = true;
         openSettings();
+      },
+    ],
+    [
+      // Fire TV remotes have no yellow button.
+      'Ceefax',
+      () => {
+        dialog.hidden = true;
+        openCeefax();
       },
     ],
     [
@@ -582,7 +600,7 @@ async function showLive(s: Session) {
   void phone.start();
 
   okHold = () => {
-    const busy = [pairing, pinBox, settings, dialog, info].some((x) => !x.hidden);
+    const busy = [pairing, pinBox, settings, dialog, info, ceefax.el].some((x) => !x.hidden);
     return busy || guide.isOpen ? null : () => keyHandler?.('guide');
   };
 
@@ -600,6 +618,7 @@ async function showLive(s: Session) {
       else if (key === 'back') return void (dialog.hidden = true);
       return renderDialog();
     }
+    if (ceefax.isOpen && ceefax.handle(key, d)) return;
     if (!info.hidden && (key === 'back' || key === 'ok' || key === 'red' || key === 'info')) return void (info.hidden = true);
     info.hidden = true;
     if (guide.isOpen) {
@@ -643,6 +662,8 @@ async function showLive(s: Session) {
         return showInfo();
       case 'green':
         return flash(player.cycleSubtitles());
+      case 'yellow':
+        return openCeefax();
       case 'blue':
         toggleFavourite(channels[idx].id);
         if (!banner.hidden) renderBanner();

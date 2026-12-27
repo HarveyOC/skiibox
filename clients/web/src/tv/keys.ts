@@ -33,6 +33,7 @@ const CODES: Record<number, Key> = {
   406: 'blue',
   219: 'red', // [
   221: 'green', // ]
+  84: 'yellow', // T (teletext)
   70: 'blue', // F (favourite)
 };
 

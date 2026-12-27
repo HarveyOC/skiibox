@@ -321,3 +321,31 @@ export interface UserPrefs {
   /** No animated backgrounds, fades or slides on the TV. */
   reduceMotion: boolean;
 }
+
+// ---- CEEFAX ----
+
+/** Teletext colours: black, red, green, yellow, blue, magenta, cyan, white. */
+export type CeefaxColour = 'k' | 'r' | 'g' | 'y' | 'b' | 'm' | 'c' | 'w';
+
+/** Text placed on the 40-column grid. Characters U+E000–U+E03F are 2×3 block graphics (bit 0 is top left). */
+export interface CeefaxText {
+  /** 1–23; the client draws row 0 (header) and row 24 (colour keys). */
+  row: number;
+  col: number;
+  text: string;
+  fg?: CeefaxColour;
+  bg?: CeefaxColour;
+  /** Double height, covering this row and the next. */
+  tall?: boolean;
+}
+
+export interface CeefaxSubpage {
+  text: CeefaxText[];
+  /** Pages the viewer can pick with Up, Down and OK. */
+  links: { row: number; rows: number; page: number }[];
+}
+
+export interface CeefaxPage {
+  number: number;
+  subpages: CeefaxSubpage[];
+}

@@ -54,7 +54,7 @@ body { font-family: var(--font); color: var(--text); }
 .theme-modern .info-panel { left: 4vw; right: 4vw; bottom: 5vh; padding: 1.4rem 1.8rem; background: rgba(18, 18, 24, 0.8); border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 1.4rem; -webkit-backdrop-filter: blur(20px) saturate(140%); backdrop-filter: blur(20px) saturate(140%); }
 .theme-modern .info-title { font-size: 2rem; }
 .banner-keys, .guide-keys { display: flex; gap: 2.5rem; font-size: 1rem; color: var(--muted); }
-.banner-keys span, .guide-keys span { display: flex; align-items: center; gap: 0.6rem; }
+.banner-keys span, .guide-keys span { display: flex; align-items: center; gap: 0.6rem; white-space: nowrap; }
 .key { display: inline-block; width: 1rem; height: 1rem; }
 .key.red { background: #d0181b; }
 .key.green { background: #1a9a2a; }
@@ -63,6 +63,8 @@ body { font-family: var(--font); color: var(--text); }
 .key.diamond-h, .key.diamond-v { width: 0.9rem; height: 0.9rem; background: var(--accent); border: 0.15rem solid var(--bar-text); transform: rotate(45deg); margin: 0 0.15rem; }
 .fav::before { content: '★'; color: var(--accent); margin-left: 0.6rem; }
 
+.ceefax { z-index: 4; position: fixed; inset: 0; background: #000; }
+.ceefax canvas { width: 100%; height: 100%; }
 .digits { z-index: 5; position: fixed; top: 5vh; left: 4vw; font-size: 3rem; font-weight: 700; padding: 0.4rem 1rem; background: rgba(0, 0, 0, 0.7); border-radius: 0.5rem; }
 .toast { z-index: 5; position: fixed; top: 5vh; left: 50%; transform: translateX(-50%); font-size: 1.4rem; padding: 0.6rem 1.2rem; background: rgba(0, 0, 0, 0.8); border-radius: 0.5rem; }
 
@@ -220,6 +222,7 @@ body { font-family: var(--font); color: var(--text); }
 .theme-modern .guide-empty { color: var(--muted); }
 .theme-modern .guide-keys, .theme-modern .banner-keys { display: flex; align-items: center; gap: 2.2rem; font: 600 0.74rem var(--mono); letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
 .theme-modern .guide-keys { margin-top: auto; padding-top: 0.8rem; }
+.theme-modern .banner-keys { gap: 1.6rem; }
 .theme-modern .key { border-radius: 50%; width: 0.8rem; height: 0.8rem; }
 .okkey { padding: 0 0.35rem; border: 1px solid currentColor; border-radius: 0.3rem; font: 700 0.7rem var(--mono, monospace); }
 

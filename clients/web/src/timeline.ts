@@ -2,16 +2,23 @@
 // Presses move a marker, and playback jumps there once the presses stop. DOM-only, shared by the TV and web players.
 import type { ScheduleItem } from '@skiibox/shared';
 import { label, type ChannelPlayer } from './player';
-import { icon } from './tv/icons';
+import { minutes, symbolSvg, type SymbolState } from './symbol';
+import { icon, type IconName } from './tv/icons';
 
 const HOUR = 60 * 60 * 1000;
 const COMMIT_MS = 800;
 const HIDE_MS = 5000;
 
-/** How far one press moves: 10 seconds at first, more as the button is held or pressed repeatedly. */
-export function stepMs(presses: number) {
-  return (presses <= 5 ? 10 : presses <= 15 ? 30 : presses <= 40 ? 60 : 120) * 1000;
-}
+/** How far each press moves, and the speed the classic theme shows for it. Holding or repeating moves up a step. */
+const STEPS = [
+  { upTo: 5, seconds: 10, speed: 2 },
+  { upTo: 15, seconds: 30, speed: 6 },
+  { upTo: 40, seconds: 60, speed: 12 },
+  { upTo: Infinity, seconds: 120, speed: 30 },
+];
+const stepFor = (presses: number) => STEPS.find((s) => presses <= s.upTo)!;
+
+const ICONS: Record<SymbolState, IconName> = { pause: 'pauseSolid', play: 'playSolid', rewind: 'rewindSolid', forward: 'forwardSolid' };
 
 /**
  * Where a move to `target` really lands. Off-air time and anything this viewer skips are jumped over in the
@@ -39,7 +46,9 @@ export class Timeline {
   private dir: -1 | 1 = 1;
   private presses = 0;
   private commitTimer = 0;
-  private hideTimer = 0;
+  private hideAt = 0;
+  /** The classic symbol on screen, so it's only redrawn when it changes. */
+  private drawn = '';
   private tick = 0;
   private gen = 0;
 
@@ -52,7 +61,16 @@ export class Timeline {
   }
 
   get visible() {
-    return !this.el.hidden;
+    return !this.el.hidden && !this.pinned;
+  }
+
+  private get classic() {
+    return document.body.classList.contains('theme-classic');
+  }
+
+  /** The classic symbol is also the pause icon, so it stays up while paused. */
+  private get pinned() {
+    return this.classic && this.player.paused && this.player.prefs.pauseIcon;
   }
 
   /** Pause, or play. Playing with a move in progress goes there straight away. */
@@ -77,18 +95,25 @@ export class Timeline {
     this.dir = dir;
     this.presses++;
     const from = this.target ?? this.player.position;
-    this.target = this.land(from + dir * stepMs(this.presses));
+    this.target = this.land(from + dir * stepFor(this.presses).seconds * 1000);
     clearTimeout(this.commitTimer);
     this.commitTimer = window.setTimeout(() => this.commit(), COMMIT_MS);
     this.show();
   }
 
+  /** Clears it away, except for the classic pause symbol. */
   hide() {
+    if (this.pinned) this.cancel();
+    else this.close();
+  }
+
+  /** Clears it away whatever it's showing, for when the channel changes or stops. */
+  close() {
     this.cancel();
     this.gen++;
-    clearTimeout(this.hideTimer);
     clearInterval(this.tick);
     this.items = [];
+    this.drawn = '';
     this.el.hidden = true;
   }
 
@@ -114,11 +139,10 @@ export class Timeline {
   private show() {
     if (this.el.hidden) {
       this.el.hidden = false;
-      this.tick = window.setInterval(() => this.render(), 500);
+      this.tick = window.setInterval(() => (Date.now() < this.hideAt || this.pinned ? this.render() : this.close()), 500);
       void this.load();
     }
-    clearTimeout(this.hideTimer);
-    this.hideTimer = window.setTimeout(() => this.hide(), HIDE_MS);
+    this.hideAt = Date.now() + HIDE_MS;
     this.render();
   }
 
@@ -135,11 +159,14 @@ export class Timeline {
 
   private render() {
     const at = this.target ?? this.player.position;
+    const behind = this.player.liveTime - at;
+    const state: SymbolState = this.target !== null ? (this.dir < 0 ? 'rewind' : 'forward') : this.player.paused ? 'pause' : 'play';
+    if (this.classic) return this.renderSymbol(state, behind);
+    this.drawn = '';
     const cur = this.player.currentItem;
     const inside = (i: ScheduleItem) => i.start <= at && at < i.end;
     const item = this.items.find(inside) ?? (cur && inside(cur) ? cur : null);
     const title = !item || item.kind === 'offline' ? 'Off air' : item.kind === 'programme' ? label(item) : 'Break';
-    const state = this.target !== null ? (this.dir < 0 ? 'rewindSolid' : 'forwardSolid') : this.player.paused ? 'pauseSolid' : 'playSolid';
     const length = item ? item.end - item.start : 0;
     const done = item ? at - item.start : 0;
     const bar = part('div', 'tl-bar');
@@ -147,10 +174,22 @@ export class Timeline {
     fill.style.width = `${length ? (done / length) * 100 : 0}%`;
     bar.append(fill);
     const top = part('div', 'tl-top');
-    top.append(icon(state, 'tl-state'), part('span', 'tl-title', title), part('span', 'tl-live', offset(this.player.liveTime - at)));
+    top.append(icon(ICONS[state], 'tl-state'), part('span', 'tl-title', title), part('span', 'tl-live', offset(behind)));
     const row = part('div', 'tl-row');
     row.append(part('span', '', time(done)), bar, part('span', '', time(length)));
     this.el.replaceChildren(top, row);
+  }
+
+  /** Classic theme: the satellite box's symbol, with no bar. */
+  private renderSymbol(state: SymbolState, behind: number) {
+    const { speed } = stepFor(this.presses);
+    if (this.drawn !== state + speed) {
+      this.drawn = state + speed;
+      const disc = part('div', 'sym-disc');
+      disc.innerHTML = symbolSvg(state, speed);
+      this.el.replaceChildren(disc, part('div', 'sym-label'));
+    }
+    this.el.lastElementChild!.textContent = minutes(behind);
   }
 }
 

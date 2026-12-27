@@ -261,7 +261,7 @@ async function showLive(s: Session) {
   function tune(i: number) {
     idx = (i + channels.length) % channels.length;
     const c = channels[idx];
-    timeline.hide();
+    timeline.close();
     applyTheme(themeFor(c));
     localStorage.setItem(LAST_CHANNEL, c.id);
     showBanner(c);
@@ -713,7 +713,7 @@ async function showLive(s: Session) {
   // The TV suspends the app in the background: catch up with the schedule on return.
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
-      timeline.hide();
+      timeline.close();
       player.stop();
     } else void player.tune(channels[idx]);
   });

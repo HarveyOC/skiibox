@@ -101,7 +101,7 @@ function watch(s: Session, jellyfinUrl: string, channel: ChannelSummary, prefs: 
   const back = h('button', { className: 'back' }, '← Channels');
   root.replaceChildren(player.el, info, timeline.el, back);
   const close = () => {
-    timeline.hide();
+    timeline.close();
     player.stop();
     document.removeEventListener('keydown', onKey);
     void showChannels(s);

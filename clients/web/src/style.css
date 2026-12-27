@@ -57,7 +57,8 @@ header { display: flex; align-items: center; gap: 0.5rem; padding: 1rem 1.5rem; 
 /* Pause, rewind and fast forward bar. */
 .timeline { position: fixed; left: 5%; right: 5%; bottom: 6%; padding: 1.1rem 1.6rem; display: grid; gap: 0.7rem; background: var(--panel-alt); color: var(--text); font-family: var(--font); border-radius: calc(var(--radius) * 2); }
 .tl-top, .tl-row { display: flex; align-items: center; gap: 1rem; }
-.tl-state { width: 2.2rem; color: var(--accent); }
+.tl-state { display: inline-flex; color: var(--accent); font-size: 1.7rem; }
+.tl-state svg { width: 1.15em; height: 1.15em; }
 .tl-title { flex: 1; min-width: 0; font-size: 1.5rem; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tl-live { font-size: 1.2rem; font-weight: 600; color: var(--accent); }
 .tl-row { font-size: 1.1rem; font-variant-numeric: tabular-nums; }

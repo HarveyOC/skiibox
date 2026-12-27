@@ -2,6 +2,7 @@
 // Presses move a marker, and playback jumps there once the presses stop. DOM-only, shared by the TV and web players.
 import type { ScheduleItem } from '@skiibox/shared';
 import { label, type ChannelPlayer } from './player';
+import { icon } from './tv/icons';
 
 const HOUR = 60 * 60 * 1000;
 const COMMIT_MS = 800;
@@ -138,7 +139,7 @@ export class Timeline {
     const inside = (i: ScheduleItem) => i.start <= at && at < i.end;
     const item = this.items.find(inside) ?? (cur && inside(cur) ? cur : null);
     const title = !item || item.kind === 'offline' ? 'Off air' : item.kind === 'programme' ? label(item) : 'Break';
-    const state = this.target !== null ? (this.dir < 0 ? '◀◀' : '▶▶') : this.player.paused ? '❚❚' : '▶';
+    const state = this.target !== null ? (this.dir < 0 ? 'rewindSolid' : 'forwardSolid') : this.player.paused ? 'pauseSolid' : 'playSolid';
     const length = item ? item.end - item.start : 0;
     const done = item ? at - item.start : 0;
     const bar = part('div', 'tl-bar');
@@ -146,7 +147,7 @@ export class Timeline {
     fill.style.width = `${length ? (done / length) * 100 : 0}%`;
     bar.append(fill);
     const top = part('div', 'tl-top');
-    top.append(part('span', 'tl-state', state), part('span', 'tl-title', title), part('span', 'tl-live', offset(this.player.liveTime - at)));
+    top.append(icon(state, 'tl-state'), part('span', 'tl-title', title), part('span', 'tl-live', offset(this.player.liveTime - at)));
     const row = part('div', 'tl-row');
     row.append(part('span', '', time(done)), bar, part('span', '', time(length)));
     this.el.replaceChildren(top, row);

@@ -62,7 +62,8 @@ function showRemote(remote: string) {
     return b;
   };
   const pad = el('div', { className: 'dpad' }, el('span'), btn('▲', 'up'), el('span'), btn('◀', 'left'), btn('OK', 'ok', 'ok'), btn('▶', 'right'), el('span'), btn('▼', 'down'), el('span'));
-  const row = el('div', { className: 'row' }, btn('Back', 'back'), btn('Guide', 'guide'), btn('⏯', 'playpause'));
+  const row = el('div', { className: 'row' }, btn('Back', 'back'), btn('Guide', 'guide'));
+  const play = el('div', { className: 'row' }, btn('⏪\uFE0E', 'rewind'), btn('⏯\uFE0E', 'playpause'), btn('⏩\uFE0E', 'forward'));
   const ch = el('div', { className: 'row' }, btn('CH −', 'chdown'), btn('CH +', 'chup'));
   const colours = el('div', { className: 'row colours' }, btn('', 'red', 'red'), btn('', 'green', 'green'), btn('', 'yellow', 'yellow'), btn('★', 'blue', 'blue'));
   const nums = el('div', { className: 'nums' }, ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => btn(String(n), 'digit', '', n)), el('span'), btn('0', 'digit', '', 0), el('span'));
@@ -71,7 +72,7 @@ function showRemote(remote: string) {
     localStorage.removeItem(STORE);
     showPair();
   };
-  root.replaceChildren(el('div', { className: 'remote' }, pad, row, ch, colours, nums, status, unpair));
+  root.replaceChildren(el('div', { className: 'remote' }, pad, row, play, ch, colours, nums, status, unpair));
 }
 
 const saved = localStorage.getItem(STORE);

@@ -64,7 +64,7 @@ function run(
   c: ChannelConfig,
   groups: Group[],
   hours: number,
-  opts: { seed?: number; state?: BuildState; ads?: EngineItem[]; idents?: any[]; pools?: Map<string, Group[]>; from?: number } = {},
+  opts: { seed?: number; state?: BuildState; recent?: Map<string, number>; ads?: EngineItem[]; idents?: any[]; pools?: Map<string, Group[]>; from?: number } = {},
 ) {
   const state = opts.state ?? emptyBuildState();
   const from = opts.from ?? T0;
@@ -74,7 +74,7 @@ function run(
     ads: opts.ads ?? [],
     idents: opts.idents ?? [],
     state,
-    recent: new Map(),
+    recent: opts.recent ?? new Map(),
     pools: opts.pools,
     from,
     until: from + hours * 60 * MIN,
@@ -158,9 +158,9 @@ describe('sort modes', () => {
   });
 
   it('splits a mixed collection between the shows and films sides', () => {
-    const mixed: Group = { key: 'C', name: 'C', kind: 'collection', weight: 50, items: [...movie('mx').items, ep('E', 1), ep('E', 2)] };
+    const mixed: Group = { key: 'C', name: 'C', kind: 'collection', weight: 50, items: [...movie('mx').items, ...movie('my').items, ep('E', 1), ep('E', 2)] };
     const { progs } = run(cfg({ sortMode: 'random', alternate: { enabled: true, shows: 2, films: 2 } }), [mixed], 10, { seed: 2 });
-    const kinds = progs.slice(0, 8).map((p) => (p.jellyfinId === 'mx' ? 'F' : 'S')).join('');
+    const kinds = progs.slice(0, 8).map((p) => (p.jellyfinId!.startsWith('m') ? 'F' : 'S')).join('');
     expect(kinds).toBe('SSFFSSFF');
   });
 
@@ -470,5 +470,65 @@ describe('advanced scheduling', () => {
     const second = run(c, [long], 2, { pools, from: tail.end, state: structuredClone(first.progs[0].state!) });
     expect(second.progs[0].groupKey).toBe('S');
     expect(second.progs.filter((p) => p.groupKey === 'S').length).toBe(1);
+  });
+});
+
+describe('no programme airs twice in a row', () => {
+  const HOUR = 60 * MIN;
+  const DAY0 = Date.UTC(2026, 11, 14);
+  const sel = (itemId: string) => ({ itemId, type: 'Movie', name: itemId, weight: 50 });
+  const repeats = (progs: { jellyfinId: string | null }[]) => progs.filter((p, i) => i > 0 && p.jellyfinId === progs[i - 1].jellyfinId).length;
+  const modes: ChannelConfig['sortMode'][] = [
+    'random', 'cyclic', 'blockShuffle', 'blockCyclic', 'marathonShuffle', 'marathonCyclic', 'roundRobinShuffle', 'roundRobinCyclic', 'playlist',
+  ];
+
+  it.each(modes)('%s, with little content and the same film in two groups', (sortMode) => {
+    const box: Group = { key: 'box', name: 'box', kind: 'collection', weight: 50, items: [...movie('m1').items, ...movie('m2').items] };
+    for (let seed = 1; seed <= 30; seed++) {
+      expect(repeats(run(cfg({ sortMode }), [movie('m1'), box], 72, { seed }).progs)).toBe(0);
+      expect(repeats(run(cfg({ sortMode }), [movie('m1'), movie('m2')], 72, { seed }).progs)).toBe(0);
+      expect(repeats(run(cfg({ sortMode }), [show('A', 3)], 24, { seed }).progs)).toBe(0);
+    }
+  });
+
+  it('alternating with a single film moves on to a show instead', () => {
+    const c = cfg({ sortMode: 'random', alternate: { enabled: true, shows: 2, films: 2 } });
+    expect(repeats(run(c, [movie('m1'), show('A', 5)], 48).progs)).toBe(0);
+  });
+
+  it('remembers the last programme of the previous build', () => {
+    for (let seed = 1; seed <= 20; seed++) {
+      const { progs } = run(cfg({ sortMode: 'random' }), [movie('m1'), movie('m2')], 1, { seed, recent: new Map([['m2', T0 - 5 * HOUR], ['m1', T0 - 2 * HOUR]]) });
+      expect(progs[0].jellyfinId).toBe('m2');
+    }
+  });
+
+  it('keeps a booked film off air just before and after its slot', () => {
+    const c = cfg({ sortMode: 'random', timeSlots: [{ id: 'x', days: [0, 1, 2, 3, 4, 5, 6], time: 21 * 60, content: [sel('m1')], end: 'natural', start: 'hard' }] });
+    const pools = new Map([['slot:x', [movie('m1')]]]);
+    for (let seed = 1; seed <= 30; seed++) {
+      const { progs } = run(c, [movie('m1'), movie('m2'), movie('m3')], 96, { seed, pools });
+      expect(repeats(progs)).toBe(0);
+      expect(progs.find((p) => p.start === DAY0 + 21 * HOUR)?.jellyfinId).toBe('m1');
+    }
+  });
+
+  it('no repeats going into, during or out of a marathon', () => {
+    const A = show('A', 6);
+    for (const startFrom of ['last', 'random', 'episode'] as const) {
+      const m = { id: 'm', content: [sel('A')], time: 21 * 60, repeat: { every: 'day' as const }, length: { kind: 'episodes' as const, value: 4 }, startFrom, startEpisodeId: 'A3' };
+      for (const sortMode of modes) {
+        for (let seed = 1; seed <= 20; seed++) {
+          const { progs } = run(cfg({ sortMode, marathons: [m] }), [A], 72, { seed, pools: new Map([['marathon:m', [A]]]) });
+          expect(repeats(progs)).toBe(0);
+          if (startFrom === 'episode') expect(progs.find((p) => p.start === DAY0 + 21 * HOUR)?.jellyfinId).toBe('A3');
+        }
+      }
+    }
+  });
+
+  it('still repeats when the channel only has one programme', () => {
+    const { rows } = run(cfg({ sortMode: 'random' }), [movie('m1')], 6);
+    expect(rows.every((r) => r.kind === 'programme')).toBe(true);
   });
 });

@@ -1,23 +1,25 @@
 package com.skiibox.tv;
 
 import android.app.Activity;
+import android.content.Context;
 import android.os.Bundle;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.WindowManager;
+import android.view.inputmethod.InputMethodManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 
 /**
- * Fire TV launcher: a full-screen WebView that shows the bundled server-address page,
+ * Fire TV and Google TV launcher: a full-screen WebView that shows the bundled server-address page,
  * then the TV interface served by skiibox at /tv (so the screens update with the Docker image).
- * Remote keys the WebView doesn't pass to pages (Back, Menu, Guide, CH+/−) are re-sent
- * as the webOS key codes the TV interface already understands.
+ * Remote keys the WebView may not pass to pages (Back, Guide, CH+/−, playback and colour buttons)
+ * are re-sent as the webOS key codes the TV interface already understands.
  */
 public class MainActivity extends Activity {
-    private static final String USER_AGENT_TAG = " skiibox-firetv/0.1.0";
+    private static final String USER_AGENT_TAG = " skiibox-androidtv/0.2.0";
     private WebView web;
 
     @Override
@@ -54,6 +56,14 @@ public class MainActivity extends Activity {
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent e) {
+        // OK on a text field opens the TV keyboard. The page would take it as "next field", as the
+        // keyboard's own Enter does.
+        if (e.getKeyCode() == KeyEvent.KEYCODE_DPAD_CENTER && web.onCheckIsTextEditor()) {
+            if (e.getAction() == KeyEvent.ACTION_UP) {
+                ((InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE)).showSoftInput(web, 0);
+            }
+            return true;
+        }
         int code = webKeyCode(e.getKeyCode());
         if (code == 0) return super.dispatchKeyEvent(e);
         if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) {
@@ -74,6 +84,17 @@ public class MainActivity extends Activity {
             case KeyEvent.KEYCODE_GUIDE: return 458; // webOS GUIDE
             case KeyEvent.KEYCODE_CHANNEL_UP: return 33;
             case KeyEvent.KEYCODE_CHANNEL_DOWN: return 34;
+            case KeyEvent.KEYCODE_MEDIA_PLAY: return 415;
+            case KeyEvent.KEYCODE_MEDIA_PAUSE: return 19;
+            case KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE: return 463;
+            case KeyEvent.KEYCODE_MEDIA_REWIND: return 412;
+            case KeyEvent.KEYCODE_MEDIA_FAST_FORWARD: return 417;
+            case KeyEvent.KEYCODE_INFO: return 457;
+            case KeyEvent.KEYCODE_PROG_RED: return 403;
+            case KeyEvent.KEYCODE_CAPTIONS:
+            case KeyEvent.KEYCODE_PROG_GREEN: return 404;
+            case KeyEvent.KEYCODE_PROG_YELLOW: return 405;
+            case KeyEvent.KEYCODE_PROG_BLUE: return 406;
             default: return 0;
         }
     }

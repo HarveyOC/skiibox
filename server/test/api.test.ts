@@ -197,6 +197,37 @@ describe('channels and schedule', () => {
     expect(nextProg?.jellyfinId).toBe('m2');
   });
 
+  it('splits a film at its chapters, and shows it once in the guide', async () => {
+    const made = await req('POST', '/api/admin/channels', adminToken, {
+      number: 77,
+      name: 'Films',
+      content: ['m1', 'm2'].map((itemId) => ({ itemId, type: 'Movie', name: itemId, weight: 50 })),
+      breaks: { enabled: true, alignment: 5, adCategories: ['Kids'], filmBreaks: 1 },
+    });
+    const { id } = made.json() as Channel;
+    await app.scheduler.idle(id);
+    const start = clock;
+    const items = async (): Promise<ScheduleItem[]> => (await req('GET', `/api/channels/${id}/schedule?from=${start}&to=${start + 24 * 60 * MIN}`, viewerToken)).json();
+    const parts = (await items()).filter((i) => i.part);
+    expect(parts.length).toBeGreaterThan(1);
+    expect(parts.every((p) => p.jellyfinId === 'm1')).toBe(true); // Movie Two has no chapters.
+    const [a, b] = parts;
+    expect(b.part!.offsetMs).toBe(44 * MIN);
+
+    // During the break, saving the channel keeps the rest of the film.
+    clock = a.end + 1000;
+    const guide: ScheduleItem[] = (await req('GET', '/api/guide', viewerToken)).json().find((c: any) => c.id === id).programmes;
+    expect(guide[0]).toMatchObject({ jellyfinId: 'm1', start: a.start });
+    expect(guide[1].jellyfinId).toBe('m2');
+    expect(guide[0].end).toBe(guide[1].start);
+    await req('PUT', `/api/admin/channels/${id}`, adminToken, made.json());
+    await app.scheduler.idle(id);
+    expect((await items()).some((i) => i.id === b.id)).toBe(true);
+
+    clock = start;
+    await req('DELETE', `/api/admin/channels/${id}`, adminToken);
+  });
+
   it('rejects a duplicate channel number', async () => {
     const r = await req('POST', '/api/admin/channels', adminToken, { number: 1, name: 'Dup' });
     expect(r.statusCode).toBe(400);

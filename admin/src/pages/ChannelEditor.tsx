@@ -46,7 +46,7 @@ const blank = (): ChannelConfig => ({
   maxMoviesPerDay: null,
   alternate: { enabled: false, shows: 2, films: 2 },
   content: [],
-  breaks: { enabled: true, alignment: 5, adsPerBreak: 3, adCategories: [], identPosition: 'both', bumperSeconds: 45, bumperMinSeconds: 15, minGap: { mode: 'minutes', minutes: 45, programmes: 2 } },
+  breaks: { enabled: true, alignment: 5, adsPerBreak: 3, adCategories: [], identPosition: 'both', bumperSeconds: 45, bumperMinSeconds: 15, minGap: { mode: 'minutes', minutes: 45, programmes: 2 }, filmBreaks: 0 },
 });
 
 export function ChannelEditor({ channelId }: { channelId: string | null }) {
@@ -284,7 +284,7 @@ export function ChannelEditor({ channelId }: { channelId: string | null }) {
       <h2>Breaks</h2>
       <div className="panel grid">
         <label className="inline">
-          <input type="checkbox" checked={cfg.breaks.enabled} onChange={(e) => setBreaks({ enabled: e.target.checked })} /> Breaks between programmes
+          <input type="checkbox" checked={cfg.breaks.enabled} onChange={(e) => setBreaks({ enabled: e.target.checked })} /> Ad breaks
         </label>
         {cfg.breaks.enabled && (
           <>
@@ -349,6 +349,15 @@ export function ChannelEditor({ channelId }: { channelId: string | null }) {
               </label>
             )}
             {gap.mode !== 'off' && <div className="muted">Until then, the next programme starts straight away, with no idents or bumper.</div>}
+            <label>
+              Ad breaks during each film (0 = off)
+              <NumberInput min={0} max={10} value={cfg.breaks.filmBreaks ?? 0} onChange={(v) => setBreaks({ filmBreaks: v })} />
+            </label>
+            {!!cfg.breaks.filmBreaks && (
+              <div className="muted">
+                Spaced evenly, each at the nearest chapter. Films without chapters play straight through. The start times above also apply when the film resumes.
+              </div>
+            )}
             <div>
               <div className="muted" style={{ fontSize: '0.85rem', marginBottom: '0.3rem' }}>
                 Ad categories

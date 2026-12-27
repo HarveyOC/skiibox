@@ -70,6 +70,7 @@ export function Schedule({ channelId }: { channelId: string }) {
                     {i.seriesName ? <strong>{i.seriesName} </strong> : null}
                     {i.season != null && i.episode != null && i.seriesName ? `S${i.season}E${i.episode} · ` : ''}
                     {i.title}
+                    {i.part?.offsetMs ? <span className="muted"> (continued)</span> : null}
                   </>
                 ) : (
                   `${i.kind[0].toUpperCase()}${i.kind.slice(1)}${i.title && i.kind !== 'standby' && i.kind !== 'bumper' ? `: ${i.title}` : ''}`

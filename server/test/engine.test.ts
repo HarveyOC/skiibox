@@ -3,7 +3,7 @@ import type { ChannelConfig } from '@skiibox/shared';
 import { buildSchedule } from '../src/engine/build.js';
 import { tzFor } from '../src/engine/time.js';
 import { DEFAULT_SCREEN } from '../src/themes.js';
-import { nextMark } from '../src/engine/breaks.js';
+import { filmBreakPoints, nextMark } from '../src/engine/breaks.js';
 import { seeded } from '../src/engine/rng.js';
 import { type BuildState, emptyBuildState, type EngineItem, type Group } from '../src/engine/types.js';
 
@@ -530,5 +530,73 @@ describe('no programme airs twice in a row', () => {
   it('still repeats when the channel only has one programme', () => {
     const { rows } = run(cfg({ sortMode: 'random' }), [movie('m1')], 6);
     expect(rows.every((r) => r.kind === 'programme')).toBe(true);
+  });
+});
+
+describe('ad breaks during films', () => {
+  const ads = Array.from({ length: 12 }, (_, i) => ({ id: `ad${i}`, name: 'ad', type: 'Video', runtimeMs: 30_000, seriesName: null, season: null, episode: null }));
+  const film = (key: string, chapterMins: number[], type = 'Movie'): Group => {
+    const g = movie(key);
+    return { ...g, items: [{ ...g.items[0], type, chapters: chapterMins.map((m) => m * MIN) }] };
+  };
+  const films = (chapterMins: number[], type?: string) => [film('F', chapterMins, type), film('G', chapterMins, type)];
+  const withBreaks = (filmBreaks: number, over: Partial<ChannelConfig> = {}) =>
+    cfg({ ...over, breaks: { enabled: true, alignment: 5, bumperSeconds: 45, bumperMinSeconds: 15, filmBreaks } });
+
+  it('picks the chapters nearest to even spacing', () => {
+    const at = (chapters: number[], n: number) => filmBreakPoints(90 * MIN, chapters.map((m) => m * MIN), n).map((p) => p / MIN);
+    expect(at([0, 10, 28, 41, 47, 63, 85], 1)).toEqual([47]);
+    expect(at([0, 10, 28, 41, 47, 63, 85], 2)).toEqual([28, 63]);
+    // Nothing near the middle: only opening titles and end credits.
+    expect(at([0, 3, 86], 1)).toEqual([]);
+    expect(at([], 1)).toEqual([]);
+    expect(at([0, 45], 0)).toEqual([]);
+  });
+
+  it('pauses a film for ads and resumes it on a start mark, where it left off', () => {
+    const { rows, progs } = run(withBreaks(1), films([0, 20, 44, 70]), 3, { ads });
+    expectContiguous(rows);
+    const [a, b, c] = progs;
+    expect([a.jellyfinId, b.jellyfinId]).toEqual([a.jellyfinId, a.jellyfinId]);
+    expect(c.jellyfinId).not.toBe(a.jellyfinId);
+    expect(a.end - a.start).toBe(44 * MIN);
+    expect(b.end - b.start).toBe(46 * MIN);
+    expect(b.start).toBe(T0 + 45 * MIN);
+    expect(a.part).toEqual({ offsetMs: 0, runtimeMs: 90 * MIN, start: a.start, end: b.end });
+    expect(b.part).toEqual({ ...a.part, offsetMs: 44 * MIN });
+    expect(rows.some((r) => r.kind === 'ad' && r.start >= a.end && r.end <= b.start)).toBe(true);
+  });
+
+  it('leaves films without chapters, episodes and channels without ads alone', () => {
+    const unsplit = (rows: { part?: unknown }[]) => rows.every((r) => !r.part);
+    expect(unsplit(run(withBreaks(1), films([]), 6, { ads }).rows)).toBe(true);
+    expect(unsplit(run(withBreaks(1), films([0, 45], 'Episode'), 6, { ads }).rows)).toBe(true);
+    expect(unsplit(run(withBreaks(1), films([0, 45]), 6).rows)).toBe(true);
+    expect(unsplit(run(withBreaks(0), films([0, 45]), 6, { ads }).rows)).toBe(true);
+  });
+
+  it('drops breaks rather than cut the end off before going off air', () => {
+    // Off air 93 minutes in: a 90-minute film only fits unbroken.
+    const off = (min: number) => ({ blocks: [{ id: 'o', kind: 'offline' as const, day: 1, start: 18 * 60 + min, duration: 60, content: [] }] });
+    const tight = run(withBreaks(2, off(93)), films([0, 30, 45, 60]), 1, { ads }).progs;
+    expect(tight.map((p) => p.end - p.start)).toEqual([90 * MIN]);
+    // 97 minutes leaves room for one break of the two.
+    const one = run(withBreaks(2, off(97)), films([0, 30, 45, 60]), 1, { ads }).progs;
+    expect(one.map((p) => p.part?.offsetMs)).toEqual([0, 45 * MIN]);
+  });
+
+  it("keeps a film's breaks inside its own hours", () => {
+    const [f] = films([0, 45]);
+    const { progs } = run(withBreaks(1), [{ ...f, hours: { start: 18 * 60, end: 19 * 60 + 32 } }], 0.5, { ads });
+    expect(progs.map((p) => p.end - p.start)).toEqual([90 * MIN]);
+  });
+
+  it('counts them as ad breaks for the minimum gap', () => {
+    const c = withBreaks(1);
+    c.breaks.minGap = { mode: 'minutes', minutes: 60, programmes: 1 };
+    const { rows, progs } = run(c, films([0, 45]), 2, { ads });
+    // 45 minutes since the break in the film: the next one starts straight away.
+    expect(progs[2].start).toBe(progs[1].end);
+    expect(rows.filter((r) => r.kind === 'programme').length).toBe(4);
   });
 });

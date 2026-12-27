@@ -111,6 +111,8 @@ export interface BreakSettings {
   bumperMinSeconds?: number;
   /** Ads only once enough programme time and/or programmes have aired since the last ad break. Until then programmes run straight on. */
   minGap: MinAdGap;
+  /** Ad breaks inside each film, evenly spaced at its chapters (0–10). Missing on older channels = 0. */
+  filmBreaks?: number;
 }
 
 export interface MinAdGap {
@@ -249,8 +251,20 @@ export interface ScheduleItem {
   seriesName: string | null;
   season: number | null;
   episode: number | null;
+  /** Set when a film is split by ad breaks: this item is one part of it. */
+  part?: FilmPart;
   /** Ads and idents: volume (0–1) that brings a loud one down to programme level. Null when not measured. */
   gain?: number | null;
+}
+
+export interface FilmPart {
+  /** Where in the file this part starts. Above 0 means it carries on after a break. */
+  offsetMs: number;
+  /** Length of the whole film, without breaks. */
+  runtimeMs: number;
+  /** When the whole film starts and ends, breaks included. */
+  start: number;
+  end: number;
 }
 
 /** Description for the TV info panel. from: 'item' = the episode or film itself, 'show' = its series. */

@@ -167,8 +167,9 @@ export class Timeline {
     const inside = (i: ScheduleItem) => i.start <= at && at < i.end;
     const item = this.items.find(inside) ?? (cur && inside(cur) ? cur : null);
     const title = !item || item.kind === 'offline' ? 'Off air' : item.kind === 'programme' ? label(item) : 'Break';
-    const length = item ? item.end - item.start : 0;
-    const done = item ? at - item.start : 0;
+    // A film split by ad breaks shows the place in the whole film.
+    const length = item ? (item.part?.runtimeMs ?? item.end - item.start) : 0;
+    const done = item ? at - item.start + (item.part?.offsetMs ?? 0) : 0;
     const bar = part('div', 'tl-bar');
     const fill = document.createElement('i');
     fill.style.width = `${length ? (done / length) * 100 : 0}%`;

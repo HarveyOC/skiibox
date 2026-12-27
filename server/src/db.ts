@@ -2,7 +2,7 @@ import Database from 'better-sqlite3';
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import type { AssetSlot, Channel, ChannelSummary, UserPrefs, ChannelConfig, Ident, ScheduleItem, ScheduleKind, Settings } from '@skiibox/shared';
+import type { AssetSlot, Channel, ChannelSummary, UserPrefs, ChannelConfig, Ident, ScheduleItem, ScheduleKind, Settings, FilmPart } from '@skiibox/shared';
 import type { BuildState } from './engine/types.js';
 import { DEFAULT_SCREEN } from './themes.js';
 import { gainFor } from './loudness.js';
@@ -28,6 +28,8 @@ export interface NewScheduleRow {
   groupKey: string | null;
   /** Engine state after this programme; set on programme rows only. */
   state: BuildState | null;
+  /** Films split by ad breaks. */
+  part?: FilmPart;
 }
 
 interface ScheduleRow {
@@ -43,6 +45,7 @@ interface ScheduleRow {
   season: number | null;
   episode: number | null;
   state: string | null;
+  part: string | null;
 }
 
 const CHANNEL_DEFAULTS: Partial<ChannelConfig> = {
@@ -103,7 +106,8 @@ export class Store {
         season INTEGER,
         episode INTEGER,
         group_key TEXT,
-        state TEXT
+        state TEXT,
+        part TEXT
       );
       CREATE INDEX IF NOT EXISTS schedule_channel_start ON schedule(channel_id, start);
       CREATE TABLE IF NOT EXISTS user_prefs (user_id TEXT PRIMARY KEY, prefs TEXT NOT NULL);
@@ -111,6 +115,8 @@ export class Store {
     `);
     const cols = (this.db.prepare('PRAGMA table_info(channels)').all() as { name: string }[]).map((c) => c.name);
     if (!cols.includes('assets')) this.db.exec("ALTER TABLE channels ADD COLUMN assets TEXT NOT NULL DEFAULT '{}'");
+    const scheduleCols = (this.db.prepare('PRAGMA table_info(schedule)').all() as { name: string }[]).map((c) => c.name);
+    if (!scheduleCols.includes('part')) this.db.exec('ALTER TABLE schedule ADD COLUMN part TEXT');
     this.db.pragma('foreign_keys = ON');
   }
 
@@ -222,8 +228,8 @@ export class Store {
 
   appendSchedule(channelId: string, rows: NewScheduleRow[]) {
     const stmt = this.db.prepare(
-      `INSERT INTO schedule (channel_id, kind, start, end, jellyfin_id, media_file, title, series_name, season, episode, group_key, state)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO schedule (channel_id, kind, start, end, jellyfin_id, media_file, title, series_name, season, episode, group_key, state, part)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     );
     this.db.transaction(() => {
       for (const r of rows)
@@ -240,17 +246,18 @@ export class Store {
           r.episode,
           r.groupKey,
           r.state ? JSON.stringify(r.state) : null,
+          r.part ? JSON.stringify(r.part) : null,
         );
     })();
   }
 
   /**
    * Drop everything from the first programme that starts at or after `now`.
-   * What is airing now (and the break leading into the next programme) is kept.
+   * What is airing now (and the break leading into the next programme) is kept, including the rest of a split film.
    */
   truncateFuture(channelId: string, now: number) {
     const next = this.db
-      .prepare("SELECT start FROM schedule WHERE channel_id = ? AND kind = 'programme' AND start >= ? ORDER BY start LIMIT 1")
+      .prepare("SELECT start FROM schedule WHERE channel_id = ? AND kind = 'programme' AND start >= ? AND COALESCE(json_extract(part, '$.offsetMs'), 0) = 0 ORDER BY start LIMIT 1")
       .get(channelId, now) as { start: number } | undefined;
     if (next) this.db.prepare('DELETE FROM schedule WHERE channel_id = ? AND start >= ?').run(channelId, next.start);
   }
@@ -309,6 +316,7 @@ function toItem(r: ScheduleRow & { lufs?: number | null }): ScheduleItem {
     seriesName: r.series_name,
     season: r.season,
     episode: r.episode,
+    ...(r.part ? { part: JSON.parse(r.part) } : {}),
     ...(r.kind === 'ad' || r.kind === 'ident' ? { gain: gainFor(r.lufs) } : {}),
   };
 }

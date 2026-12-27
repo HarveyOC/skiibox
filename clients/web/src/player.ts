@@ -3,6 +3,7 @@
 // DOM-only (no framework) so the TV clients can reuse it.
 import type { ChannelSummary, NowPlaying, ScheduleItem, ScheduleKind, UserPrefs } from '@skiibox/shared';
 import type Hls from 'hls.js';
+import { comingUp, resumes } from './airings';
 import { Radio } from './radio';
 
 export interface PlayerOptions {
@@ -208,7 +209,7 @@ export class ChannelPlayer {
     this.shifted = true;
     this.lagMs = this.wall() - t;
     const item = this.item;
-    const offset = item ? (t - item.start) / 1000 : 0;
+    const offset = item ? (t - item.start + startsAt(item)) / 1000 : 0;
     const v = this.video;
     // Within the file that's already open, just move along it. Anything else is loaded afresh.
     const open = !this.stale && item && this.np && t >= item.start && t < item.end && v.readyState >= 1 && offset < v.duration;
@@ -339,7 +340,7 @@ export class ChannelPlayer {
     // Move on when this item ends; with nothing scheduled, check again when the next thing starts (or in a minute).
     const until = item ? item.end : (next?.start ?? this.now() + 60_000);
     this.timer = window.setTimeout(() => this.refresh(), Math.max(0, until - this.now()));
-    const offsetMs = item ? this.now() - item.start : 0;
+    const offsetMs = item ? this.now() - item.start + startsAt(item) : 0;
     // Loud ads and idents are turned down to programme level (measured on the server).
     this.video.volume = Math.max(0, Math.min(1, item?.gain ?? 1));
 
@@ -378,8 +379,8 @@ export class ChannelPlayer {
         this.playUrl(item.mediaUrl!, offsetMs);
         break;
       case 'bumper': {
-        const progs = np.upcoming.filter((i) => i.kind === 'programme').slice(0, 3);
-        this.showCard('Coming up next', progs.map((p) => `${clock(p.start)}  ${label(p)}`), 'bumper');
+        const progs = comingUp(np).slice(0, 3);
+        this.showCard('Coming up next', progs.map((p) => `${clock(p.start)}  ${label(p)}${p.part?.offsetMs ? ' (continued)' : ''}`), 'bumper');
         this.playMusic(ch.assets.bumperMusic, offsetMs);
         break;
       }
@@ -495,7 +496,8 @@ export class ChannelPlayer {
     const ch = this.channel;
     if (!item || !ch || item.kind !== 'programme') return;
     const s = ch.screen;
-    const nextProg = np.upcoming.find((i) => i.kind === 'programme');
+    // Before a break in a film, what's next is the same film.
+    const nextProg = resumes(item) ? undefined : comingUp(np)[0];
     if (s.overlayBumper.enabled && nextProg) {
       this.strip.replaceChildren(tag('span', 'Next'), tag('strong', label(nextProg)), tag('em', clock(nextProg.start)));
       const from = item.end - s.overlayBumper.secondsBeforeEnd * 1000;
@@ -612,7 +614,7 @@ export class ChannelPlayer {
       if (gen !== this.generation) return;
       this.transcodeSession = info.PlaySessionId;
       const url = this.opts.jellyfinUrl + path;
-      const startSec = Math.max(0, (this.position - item.start) / 1000);
+      const startSec = Math.max(0, (this.position - item.start + startsAt(item)) / 1000);
       this.video.removeAttribute('src');
       if (this.video.canPlayType('application/vnd.apple.mpegurl')) {
         this.video.src = url;
@@ -688,6 +690,9 @@ export class ChannelPlayer {
     this.card.replaceChildren(...parts);
   }
 }
+
+/** Where in its file an item starts: later parts of a film split by ad breaks don't start at the beginning. */
+const startsAt = (i: ScheduleItem) => i.part?.offsetMs ?? 0;
 
 const ch_name = (c: ChannelSummary | null) => c?.name ?? '';
 

@@ -24,6 +24,8 @@ const CYCLIC_MODES = new Set(['cyclic', 'blockCyclic', 'marathonCyclic', 'roundR
 export class Picker {
   private byKey: Map<string, Group>;
   private at = 0;
+  /** Items that can't be picked this time, so nothing airs twice in a row. */
+  private avoid: ReadonlySet<string> = new Set();
   /** Sort mode for the current pick: the channel's, or random for films when alternating. */
   private mode: Cfg['sortMode'] = 'random';
 
@@ -72,11 +74,12 @@ export class Picker {
 
   /**
    * Next programme at time `at`, or null if nothing can air then.
-   * With `maxMs`, only a programme that ends within it is accepted.
+   * With `maxMs`, only a programme that ends within it is accepted. Items in `avoid` are never picked.
    */
-  next(at: number, maxMs = Infinity): Choice | null {
+  next(at: number, maxMs = Infinity, avoid: ReadonlySet<string> = new Set()): Choice | null {
     if (this.empty) return null;
     this.at = at;
+    this.avoid = avoid;
     const s = this.state;
     const day = this.tz.dayKey(at);
     if (s.movies.day !== day) s.movies = { day, count: 0 };
@@ -140,6 +143,7 @@ export class Picker {
   // ---- Restrict hours and seasons ----
 
   private allowed(g: Group, item: EngineItem): boolean {
+    if (this.avoid.has(item.id)) return false;
     return !g.hours || fitsWindow(this.tz, g.hours, this.at, item.runtimeMs);
   }
 
@@ -193,6 +197,11 @@ export class Picker {
             s.queue = { key: g.key, ids: shuffle(g.items.map((i) => i.id), this.rng) };
           }
           const id = s.queue.ids.shift()!;
+          if (this.avoid.has(id) && s.queue.ids.some((x) => !this.avoid.has(x))) {
+            // Just aired: keep it for later in this run.
+            s.queue.ids.push(id);
+            continue;
+          }
           const item = g.items.find((i) => i.id === id);
           if (item && this.allowed(g, item)) return { group: g, item };
         }
@@ -276,14 +285,22 @@ export class Picker {
     );
   }
 
-  /** Next in-order index for a group. A new show's start point is fixed the first time it is asked. */
+  /**
+   * Next in-order index for a group, stepping over an episode that just aired elsewhere (a marathon, say).
+   * A new show's start point is fixed the first time it is asked.
+   */
   position(g: Group): number {
     let pos = this.state.positions[g.key];
     if (pos === undefined) {
       pos = this.cfg.episodeStart === 'random' ? randInt(this.rng, g.items.length) : 0;
       this.state.positions[g.key] = pos;
     }
-    return pos % g.items.length;
+    pos %= g.items.length;
+    for (let n = 0; n < g.items.length; n++) {
+      const p = (pos + n) % g.items.length;
+      if (!this.avoid.has(g.items[p].id)) return p;
+    }
+    return pos;
   }
 
   private inOrder(g: Group): EngineItem {

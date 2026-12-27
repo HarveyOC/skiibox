@@ -25,6 +25,8 @@ export interface BuildInput {
 
 /** How long a standby card runs while nothing can air, before trying again. */
 const STANDBY_STEP = 15;
+/** Longest break expected between a programme and the slot or marathon after it. */
+const MAX_BREAK_MS = 60 * MIN;
 
 /** Generates contiguous schedule rows from `from` until at least `until`. */
 export function buildSchedule(input: BuildInput): NewScheduleRow[] {
@@ -41,6 +43,8 @@ class Builder {
   private events: ChannelEvent[];
   private main: Picker;
   private subs = new Map<string, Picker>();
+  /** The programme that aired last, which can't air again straight after. */
+  private last: string | null = null;
 
   constructor(private input: BuildInput) {
     const { cfg, from, until, tz } = input;
@@ -55,6 +59,8 @@ class Builder {
     this.swaps = plan.swaps;
     this.events = plan.events.filter((e) => !this.done.has(e.key));
     this.main = new Picker(cfg, input.groups, this.state.main, input.rng, input.recent, tz);
+    let lastAt = -Infinity;
+    for (const [id, at] of input.recent) if (at > lastAt) [this.last, lastAt] = [id, at];
   }
 
   private sub(pool: string, sortMode: ChannelConfig['sortMode']): Picker {
@@ -102,6 +108,33 @@ class Builder {
     return e ? e.start : Infinity;
   }
 
+  // ---- No repeats ----
+
+  /**
+   * Picks a programme that differs from the one before it, and from a fixed one booked straight after.
+   * A repeat only airs when the alternative is nothing at all.
+   */
+  private pick(picker: Picker, maxMs = Infinity, own?: ChannelEvent): Choice | null {
+    const last = new Set(this.last ? [this.last] : []);
+    const booked = this.bookedNext(own);
+    return (
+      (booked && picker.next(this.t, maxMs, new Set([...last, booked]))) ||
+      picker.next(this.t, maxMs, last) ||
+      picker.next(this.t, maxMs)
+    );
+  }
+
+  /** The item the next slot or marathon is certain to open with, if it could follow the coming programme. */
+  private bookedNext(own?: ChannelEvent): string | null {
+    const ev = this.events.find((e) => e !== own && e.start > this.t && !this.done.has(e.key));
+    if (!ev) return null;
+    const pool = ev.type === 'slot' ? poolKey.slot(ev.slot.id) : poolKey.marathon(ev.marathon.id);
+    const items = (this.input.pools?.get(pool) ?? []).flatMap((g) => g.items);
+    const start = ev.type === 'marathon' && ev.marathon.startFrom === 'episode' ? ev.marathon.startEpisodeId : undefined;
+    const item = items.find((i) => i.id === start) ?? (items.every((i) => i.id === items[0].id) ? items[0] : undefined);
+    return item && this.t + item.runtimeMs + MAX_BREAK_MS >= ev.start ? item.id : null;
+  }
+
   // ---- Rows ----
 
   private push(r: NewScheduleRow) {
@@ -130,6 +163,7 @@ class Builder {
   private programme(c: Choice, stop: number) {
     const start = this.t;
     this.state.at = start;
+    this.last = c.item.id;
     this.push({
       kind: 'programme',
       start,
@@ -185,7 +219,7 @@ class Builder {
       }
       const swap = this.swapAt(t);
       const picker = swap ? this.sub(swap.pool, this.input.cfg.sortMode) : this.main;
-      const choice = picker.next(t, this.nextFitStop(t) - t);
+      const choice = this.pick(picker, this.nextFitStop(t) - t);
       if (!choice) {
         // Nothing can air now: standby until something changes.
         const stop = Math.min(this.nextFitStop(t), this.nextHardStop(t), this.nextEventStart(t), nextMark(t + 1, STANDBY_STEP));
@@ -203,14 +237,14 @@ class Builder {
     const shows = s.content.every((c) => ['Series', 'Season', 'Episode'].includes(c.type));
     const picker = this.sub(poolKey.slot(s.id), shows ? 'cyclic' : 'random');
     if (ev.end === null) {
-      const c = picker.next(this.t);
+      const c = this.pick(picker, Infinity, ev);
       if (c) this.programme(c, this.nextHardStop(this.t, ev));
       return;
     }
     const end = ev.end;
     while (this.t < end && !this.offlineAt(this.t)) {
       const stop = Math.min(end, this.nextHardStop(this.t, ev));
-      const c = picker.next(this.t, stop - this.t);
+      const c = this.pick(picker, stop - this.t, ev);
       if (!c) {
         this.filler('standby', stop);
         return;
@@ -234,6 +268,8 @@ class Builder {
     else if (m.startFrom === 'random') pos = randInt(this.input.rng, g.items.length);
     else pos = (mainHas ? this.state.main.positions[g.key] : undefined) ?? subState.positions[g.key] ?? 0;
     pos %= g.items.length;
+    // The opening episode has only just aired: carry on from the one after.
+    if (g.items[pos].id === this.last) pos = (pos + 1) % g.items.length;
 
     const stop = this.nextHardStop(ev.start, ev);
     const deadline = m.length.kind === 'minutes' ? ev.start + m.length.value * MIN : Infinity;

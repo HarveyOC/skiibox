@@ -209,7 +209,10 @@ class Builder {
         start = p.start;
       }
     } else this.programmeRow(c, Math.min(start + c.item.runtimeMs, stop));
+    const row = this.rows[this.rows.length - 1];
     this.breakAfter(start, stop);
+    // The next build carries on after this programme's break, so it needs the ads and minimum gap as they stand now.
+    row.state = structuredClone({ ...this.state, done: [...this.done] });
   }
 
   private programmeRow(c: Choice, end: number, part?: FilmPart) {
@@ -224,7 +227,7 @@ class Builder {
       season: c.item.season,
       episode: c.item.episode,
       groupKey: c.group.key,
-      state: structuredClone({ ...this.state, done: [...this.done] }),
+      state: null,
       ...(part ? { part } : {}),
     });
   }

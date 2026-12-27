@@ -46,7 +46,7 @@ const blank = (): ChannelConfig => ({
   maxMoviesPerDay: null,
   alternate: { enabled: false, shows: 2, films: 2 },
   content: [],
-  breaks: { enabled: true, alignment: 5, adsPerBreak: 3, adCategories: [], identPosition: 'both', bumperSeconds: 45, bumperMinSeconds: 15, minGap: { mode: 'minutes', minutes: 45, programmes: 2 }, filmBreaks: 0 },
+  breaks: { enabled: true, alignment: 5, adsPerBreak: 3, adCategories: [], identPosition: 'both', bumperSeconds: 45, bumperMinSeconds: 15, minGap: { mode: 'minutes', minutes: 45, programmes: 2 }, filmBreaks: 1 },
 });
 
 export function ChannelEditor({ channelId }: { channelId: string | null }) {

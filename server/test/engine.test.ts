@@ -279,8 +279,9 @@ describe('ad rotation', () => {
     const c = cfg({ breaks: { enabled: true, alignment: 0, adsPerBreak: 3 } });
     const first = run(c, [show('A', 40)], 1, { ads });
     const last = first.progs[first.progs.length - 1];
-    const before = first.rows.filter((r) => r.kind === 'ad' && r.start < last.start).map((r) => r.jellyfinId!);
-    const second = run(c, [show('A', 40)], 3, { ads, state: structuredClone(last.state!), from: last.start });
+    const before = first.rows.filter((r) => r.kind === 'ad').map((r) => r.jellyfinId!);
+    expect(before.length % 7).not.toBe(0);
+    const second = run(c, [show('A', 40)], 3, { ads, state: structuredClone(last.state!), from: first.rows.at(-1)!.end });
     const played = [...before, ...second.rows.filter((r) => r.kind === 'ad').map((r) => r.jellyfinId!)];
     for (let i = 0; i + 7 <= played.length; i += 7) expect(new Set(played.slice(i, i + 7)).size).toBe(7);
   });
@@ -317,9 +318,16 @@ describe('minimum gap between ad breaks', () => {
     const first = run(c, [show('A', 20)], 0.5, { ads }); // two episodes, no break yet
     const last = first.progs[first.progs.length - 1];
     expect(first.rows.some((r) => r.kind === 'ad')).toBe(false);
-    const second = run(c, [show('A', 20)], 1, { ads, state: structuredClone(last.state!), from: last.start });
-    // Resumes at the second episode (count 1 before it), so the third episode completes the three.
-    expect(second.rows.slice(0, 3).map((r) => r.kind)).toEqual(['programme', 'programme', 'ad']);
+    const second = run(c, [show('A', 20)], 1, { ads, state: structuredClone(last.state!), from: last.end });
+    // Two have aired, so the next one completes the three.
+    expect(second.rows.slice(0, 2).map((r) => r.kind)).toEqual(['programme', 'ad']);
+  });
+  it('starts the count again when the last build ended with a break', () => {
+    const c = cfg({ breaks: { enabled: true, alignment: 0, adsPerBreak: 2, minGap: { mode: 'programmes', minutes: 30, programmes: 3 } } });
+    const first = run(c, [show('A', 20)], 1, { ads }); // three episodes, then a break
+    expect(first.rows.at(-1)!.kind).toBe('ad');
+    const second = run(c, [show('A', 20)], 1.5, { ads, state: structuredClone(first.progs.at(-1)!.state!), from: first.rows.at(-1)!.end });
+    expect(second.rows.slice(0, 4).map((r) => r.kind)).toEqual(['programme', 'programme', 'programme', 'ad']);
   });
 });
 

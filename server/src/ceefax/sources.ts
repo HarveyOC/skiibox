@@ -1,5 +1,7 @@
 // Live data for CEEFAX: BBC RSS feeds, Open-Meteo weather and ESPN football. All free, no keys.
 
+import type { Town as Place, TownMatch } from '@skiibox/shared';
+
 export type GetText = (url: string) => Promise<string>;
 
 export const fetchText: GetText = async (url) => {
@@ -69,12 +71,6 @@ export function parseFeed(xml: string): Story[] {
 
 // ---- Weather ----
 
-export interface Place {
-  name: string;
-  lat: number;
-  lon: number;
-}
-
 export interface CityWeather {
   place: Place;
   temp: number;
@@ -132,6 +128,19 @@ export function parseForecast(json: string): DayWeather[] {
     min: Math.round(d.temperature_2m_min[i]!),
     rain: d.precipitation_probability_max[i],
     wind: Math.round(d.wind_speed_10m_max[i]!),
+  }));
+}
+
+export const townsUrl = (name: string) => `https://geocoding-api.open-meteo.com/v1/search?count=6&language=en&name=${encodeURIComponent(name)}`;
+
+export function parseTowns(json: string): TownMatch[] {
+  // There's no "results" at all when nothing matches.
+  const r = JSON.parse(json) as { results?: { name: string; latitude: number; longitude: number; admin1?: string; admin2?: string; country?: string }[] };
+  return (r.results ?? []).map((t) => ({
+    name: plain(t.name),
+    lat: t.latitude,
+    lon: t.longitude,
+    region: [...new Set([t.admin2, t.admin1, t.country].filter((x): x is string => !!x && x !== t.name))].join(', '),
   }));
 }
 

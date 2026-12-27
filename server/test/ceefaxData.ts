@@ -53,6 +53,12 @@ export async function fakeSources(url: string): Promise<string> {
     if (!/^\d{6}$/.test(month)) throw new Error('400');
     return JSON.stringify({ events: matches.events.filter((e) => e.date.slice(0, 7).replace('-', '') === month) });
   }
+  if (u.host === 'geocoding-api.open-meteo.com')
+    return JSON.stringify(
+      u.searchParams.get('name') === 'Perth'
+        ? { results: [{ name: 'Perth', latitude: -31.95, longitude: 115.86, admin1: 'Western Australia', country: 'Australia' }, { name: 'Perth', latitude: 56.4, longitude: -3.43, admin1: 'Scotland', admin2: 'Perth and Kinross', country: 'United Kingdom' }] }
+        : { generationtime_ms: 0.4 },
+    );
   if (u.searchParams.has('current')) return JSON.stringify(CITIES.map((_, i) => ({ current: { temperature_2m: 3.6 + i / 2, weather_code: [0, 2, 3, 61, 80, 45, 71][i % 7] } })));
   return JSON.stringify({
     daily: {

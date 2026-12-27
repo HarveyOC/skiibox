@@ -10,6 +10,7 @@ import { Guide } from './guide';
 import { keyOf, type Key } from './keys';
 import { PinPad } from './pinpad';
 import { forget, pinOf, profiles, remember, setPin, switchProfile, switching, type Profile } from './profiles';
+import { TownPicker } from './townpicker';
 import { PhoneRemote } from './remote';
 import { icon } from './icons';
 import { h, longClock, shortClock } from './util';
@@ -533,6 +534,11 @@ async function showLive(s: Session) {
     flag('Skip "coming up next"', 'skipBumpers'),
     flag('Reduce motion', 'reduceMotion'),
     {
+      label: 'CEEFAX weather town',
+      value: () => prefs.weatherTown?.name ?? 'London',
+      change: openTowns,
+    },
+    {
       label: 'Profile PIN on this TV',
       value: () => (pinOf(s.user.id) ? 'On' : 'Off'),
       change: () => (pinOf(s.user.id) ? setPin(s.user.id, undefined) : openPinSetup()),
@@ -577,6 +583,28 @@ async function showLive(s: Session) {
     pinPad = null;
     pinBox.hidden = true;
   }
+  const savePrefs = () => void api('PUT', '/api/me/prefs', prefs).catch(() => flash("Couldn't save settings"));
+  let towns: TownPicker | null = null;
+  function openTowns() {
+    towns = new TownPicker({
+      api: get,
+      onPick: (town) => {
+        prefs = { ...prefs, weatherTown: town };
+        savePrefs();
+        closeTowns();
+        renderSettings();
+      },
+      onBack: closeTowns,
+    });
+    pinBox.replaceChildren(towns.el);
+    pinBox.hidden = false;
+    towns.focus();
+  }
+  function closeTowns() {
+    towns = null;
+    pinBox.hidden = true;
+    pinBox.replaceChildren();
+  }
   function settingsKey(key: Key) {
     if (key === 'up') row = Math.max(0, row - 1);
     else if (key === 'down') row = Math.min(rows.length - 1, row + 1);
@@ -585,7 +613,7 @@ async function showLive(s: Session) {
       player.setPrefs(prefs);
       document.body.classList.toggle('reduce-motion', prefs.reduceMotion);
       applyTheme(themeFor(channels[idx]));
-      void api('PUT', '/api/me/prefs', prefs).catch(() => flash("Couldn't save settings"));
+      savePrefs();
     } else if (key === 'back') {
       settings.hidden = true;
       return;
@@ -610,6 +638,7 @@ async function showLive(s: Session) {
       return;
     }
     if (pinPad) return pinPad.handle(key, d);
+    if (towns) return towns.handle(key);
     if (!settings.hidden) return settingsKey(key);
     if (!dialog.hidden) {
       if (key === 'left') choice = Math.max(0, choice - 1);

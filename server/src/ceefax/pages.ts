@@ -1,6 +1,6 @@
 // Lays the live data out as CEEFAX pages on a 40×25 grid.
-import type { CeefaxColour, CeefaxPage, CeefaxSubpage, CeefaxText } from '@skiibox/shared';
-import { type CityWeather, type DayWeather, type FeedName, type Match, type Place, type Story, type TableRow, weatherWord } from './sources.js';
+import type { CeefaxColour, CeefaxPage, CeefaxSubpage, CeefaxText, Town as Place } from '@skiibox/shared';
+import { type CityWeather, type DayWeather, type FeedName, type Match, type Story, type TableRow, weatherWord } from './sources.js';
 
 export interface CeefaxData {
   /** Null where a source couldn't be reached. */

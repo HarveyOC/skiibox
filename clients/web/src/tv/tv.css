@@ -153,6 +153,10 @@ body { font-family: var(--font); color: var(--text); }
 .settings-box h2 { margin: 0 0 1.2rem; font-size: 2rem; }
 .settings-box p { color: var(--muted); font-size: 1.1rem; margin: 1.2rem 0 0; }
 .settings-row { display: flex; justify-content: space-between; padding: 0.7rem 1.2rem; margin-bottom: 0.3rem; border-radius: var(--radius); background: var(--panel); font-size: 1.4rem; }
+.town-box input { width: 100%; box-sizing: border-box; margin-bottom: 1rem; padding: 0.8rem 1rem; font: inherit; font-size: 1.4rem; color: inherit; background: var(--panel); border: 2px solid transparent; border-radius: var(--radius); }
+.town-box input:focus { outline: none; border-color: var(--accent); }
+.town-box .settings-row span { white-space: nowrap; }
+.town-box .settings-row small { overflow: hidden; margin-left: 2rem; white-space: nowrap; text-overflow: ellipsis; }
 .settings-row.focus { background: var(--focus); color: var(--focus-text); }
 .remote-box { padding: 2rem 3rem; background: var(--panel-alt); border-radius: calc(var(--radius) * 2.5); text-align: center; font-size: 1.3rem; }
 .remote-box h2 { margin: 0 0 1rem; font-size: 2rem; }

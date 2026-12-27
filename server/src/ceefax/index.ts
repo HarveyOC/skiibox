@@ -1,4 +1,4 @@
-import type { CeefaxPage } from '@skiibox/shared';
+import type { CeefaxPage, Town, TownMatch } from '@skiibox/shared';
 import { buildPages } from './pages.js';
 import * as src from './sources.js';
 
@@ -52,7 +52,11 @@ export class Ceefax {
     return got.length ? src.nearby(got.flat(), this.now()) : null;
   }
 
-  async pages(place: src.Place): Promise<CeefaxPage[]> {
+  async towns(name: string): Promise<TownMatch[]> {
+    return src.parseTowns(await this.get(src.townsUrl(name)));
+  }
+
+  async pages(place: Town): Promise<CeefaxPage[]> {
     const feed = (name: src.FeedName) => this.load(name, src.FEEDS[name], 5 * MIN, src.parseFeed);
     const [top, uk, world, sport, football, cities, forecast, matches, table] = await Promise.all([
       feed('top'),

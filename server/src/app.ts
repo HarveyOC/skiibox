@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastify';
 import multipart from '@fastify/multipart';
 import fastifyStatic from '@fastify/static';
-import type { AssetSlot, CeefaxPage, ChannelSummary, ThemeList, GuideChannel, LoginResponse, NowPlaying, ScheduleKind, ProgrammeInfo } from '@skiibox/shared';
+import type { AssetSlot, CeefaxPage, TownMatch, ChannelSummary, ThemeList, GuideChannel, LoginResponse, NowPlaying, ScheduleKind, ProgrammeInfo } from '@skiibox/shared';
 import { Auth } from './auth.js';
 import { Ceefax } from './ceefax/index.js';
 import { DEFAULT_PLACE, type GetText } from './ceefax/sources.js';
@@ -189,7 +189,19 @@ export async function buildApp(config: Config, opts: FastifyServerOptions & { no
     });
 
     /** Every CEEFAX page, laid out and ready to draw. */
-    api.get('/api/ceefax', async (): Promise<CeefaxPage[]> => ceefax.pages(DEFAULT_PLACE));
+    api.get('/api/ceefax', async (req): Promise<CeefaxPage[]> => ceefax.pages(store.getPrefs(req.user.id).weatherTown ?? DEFAULT_PLACE));
+
+    /** Towns by name, for choosing the forecast's. */
+    api.get('/api/towns', async (req, reply): Promise<TownMatch[] | void> => {
+      const q = String((req.query as { q?: string }).q ?? '').trim().slice(0, 60);
+      if (q.length < 2) return [];
+      try {
+        return await ceefax.towns(q);
+      } catch (err) {
+        req.log.warn({ err }, 'town search failed');
+        return reply.code(502).send({ error: "Couldn't search for towns. Try again shortly." });
+      }
+    });
 
     /** Guide categories, in order. */
     api.get('/api/categories', async () => store.getSettings().categories);

@@ -320,6 +320,19 @@ export interface UserPrefs {
   favourites: string[];
   /** No animated backgrounds, fades or slides on the TV. */
   reduceMotion: boolean;
+  /** Where the CEEFAX forecast is for, or null for London. */
+  weatherTown: Town | null;
+}
+
+export interface Town {
+  name: string;
+  lat: number;
+  lon: number;
+}
+
+/** A town found by name, with enough to tell two of the same name apart. */
+export interface TownMatch extends Town {
+  region: string;
 }
 
 // ---- CEEFAX ----

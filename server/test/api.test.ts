@@ -3,8 +3,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { Channel, NowPlaying, ScheduleItem } from '@skiibox/shared';
+import type { CeefaxPage, Channel, NowPlaying, ScheduleItem } from '@skiibox/shared';
 import { buildApp, type App } from '../src/app.js';
+import { fakeSources } from './ceefaxData.js';
 import { API_KEY, startMockJellyfin } from './mockJellyfin.js';
 
 const MIN = 60_000;
@@ -43,7 +44,7 @@ beforeAll(async () => {
       topUpIntervalMs: 0,
     },
     // ad1 is loud (-14 LUFS), the rest sit at programme level.
-    { logger: false, now: () => clock, measure: async (input) => (input.includes('/Videos/ad1/') ? -14 : -24) },
+    { logger: false, now: () => clock, ceefaxFetch: fakeSources, measure: async (input) => (input.includes('/Videos/ad1/') ? -14 : -24) },
   );
   adminToken = (await req('POST', '/api/auth/login', undefined, { username: 'admin', password: 'pw' })).json().token;
   viewerToken = (await req('POST', '/api/auth/login', undefined, { username: 'viewer', password: 'pw' })).json().token;
@@ -340,5 +341,25 @@ describe('channels and schedule', () => {
     expect((await req('POST', '/api/remote/send', undefined, { remote, key: 'guide' })).statusCode).toBe(204);
     expect((await req('POST', '/api/remote/send', undefined, { remote, key: 'rm -rf' })).statusCode).toBe(400);
     expect((await req('POST', '/api/remote/send', undefined, { remote: 'x', key: 'ok' })).statusCode).toBe(404);
+  });
+});
+
+describe('ceefax', () => {
+  it("shows each viewer their own town's forecast", async () => {
+    const forecast = async (token: string) =>
+      (await req('GET', '/api/ceefax', token))
+        .json()
+        .find((p: CeefaxPage) => p.number === 401)
+        .subpages[0].text.map((t: { text: string }) => t.text);
+    expect(await forecast(viewerToken)).toContain('London 5-day forecast');
+    const towns = (await req('GET', '/api/towns?q=Perth', viewerToken)).json();
+    expect(towns[1]).toEqual({ name: 'Perth', lat: 56.4, lon: -3.43, region: 'Perth and Kinross, Scotland, United Kingdom' });
+    expect((await req('GET', '/api/towns?q=zzqq', viewerToken)).json()).toEqual([]);
+    const prefs = (await req('GET', '/api/me/prefs', viewerToken)).json();
+    await req('PUT', '/api/me/prefs', viewerToken, { ...prefs, weatherTown: towns[1] });
+    expect((await req('GET', '/api/me/prefs', viewerToken)).json().weatherTown).toEqual({ name: 'Perth', lat: 56.4, lon: -3.43 });
+    expect(await forecast(viewerToken)).toContain('Perth 5-day forecast');
+    expect(await forecast(adminToken)).toContain('London 5-day forecast');
+    expect((await req('PUT', '/api/me/prefs', viewerToken, { weatherTown: { name: 'X', lat: 999, lon: 0 } })).statusCode).toBe(400);
   });
 });

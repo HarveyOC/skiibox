@@ -183,12 +183,15 @@ export class Timeline {
   /** Classic theme: the satellite box's symbol, with no bar. */
   private renderSymbol(state: SymbolState, behind: number) {
     const { speed } = stepFor(this.presses);
-    if (this.drawn !== state + speed) {
-      this.drawn = state + speed;
+    if (this.drawn !== state) {
+      this.drawn = state;
       const disc = part('div', 'sym-disc');
       disc.innerHTML = symbolSvg(state, speed);
       this.el.replaceChildren(disc, part('div', 'sym-label'));
     }
+    // Changed in place, so the ring keeps turning smoothly.
+    const text = this.el.querySelector('text');
+    if (text) text.textContent = `x${speed}`;
     this.el.lastElementChild!.textContent = minutes(behind);
   }
 }

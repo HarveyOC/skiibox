@@ -49,7 +49,6 @@ function cfg(over: Omit<Partial<ChannelConfig>, 'breaks'> & { breaks?: Partial<C
     kind: 'tv',
     category: null,
     radioDisplay: 'visualiser',
-    autoCollectionId: null,
     hours: null,
     timeSlots: [],
     marathons: [],

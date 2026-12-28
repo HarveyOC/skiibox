@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import type { FastifyBaseLogger } from 'fastify';
 import type { Store } from './db.js';
 import { buildSchedule } from './engine/build.js';
@@ -7,7 +8,7 @@ import { tzFor, type Tz } from './engine/time.js';
 import { type EngineItem, type Group, type Rng, toBuildState } from './engine/types.js';
 import type { Ident } from '@skiibox/shared';
 import type { Jellyfin } from './jellyfin.js';
-import { adsFor, loadAds, loadChapters, resolveGroups, resolveSelections } from './library.js';
+import { adsFor, expandChannelCollections, loadAds, loadChapters, resolveSelections } from './library.js';
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -65,8 +66,11 @@ export class Scheduler {
   }
 
   private async build(channelId: string, mode: 'topup' | 'rebuild') {
-    const ch = this.store.getChannel(channelId);
-    if (!ch) return;
+    const saved = this.store.getChannel(channelId);
+    if (!saved) return;
+    const ch = await expandChannelCollections(this.jf, saved);
+    // An edit saved meanwhile wins; it has its own rebuild queued.
+    if (!isDeepStrictEqual(ch, saved) && isDeepStrictEqual(this.store.getChannel(channelId), saved)) this.store.updateContent(channelId, ch);
     const now = this.now();
     if (!ch.enabled) {
       this.store.truncateFuture(channelId, now);
@@ -76,7 +80,7 @@ export class Scheduler {
     const until = now + settings.buildDays * DAY;
 
     const [groups, ads] = await Promise.all([
-      resolveGroups(this.jf, ch),
+      resolveSelections(this.jf, ch.content, ch.includeSpecials),
       ch.breaks.enabled ? loadAds(this.jf, settings.adsLibraryId) : Promise.resolve([]),
     ]);
     const channelAds = adsFor(ads, ch.breaks.adCategories);

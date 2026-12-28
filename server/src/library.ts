@@ -17,26 +17,66 @@ function toEngineItem(i: JfItem): EngineItem {
 const byEpisode = (a: EngineItem, b: EngineItem) =>
   (a.season ?? 0) - (b.season ?? 0) || (a.episode ?? 0) - (b.episode ?? 0) || a.name.localeCompare(b.name);
 
-/** Every playable item in a collection: its shows' episodes, its movies, and so on. */
-async function collectionItems(jf: Jellyfin, id: string): Promise<EngineItem[]> {
-  const out: EngineItem[] = [];
-  for (const child of await jf.children(id)) {
-    if (child.Type === 'Series') out.push(...(await jf.descendants(child.Id)).map(toEngineItem).sort(byEpisode));
-    else if (child.IsFolder) out.push(...(await jf.descendants(child.Id)).map(toEngineItem));
-    else out.push(toEngineItem(child));
-  }
-  return out;
-}
-
-/** An auto channel's content: each show, movie or item in the collection, at the default weight. */
+/** A collection's shows, movies and other items, as separate selections. Collections inside it are opened up too. */
 export async function collectionContent(jf: Jellyfin, id: string): Promise<ContentSelection[]> {
-  return (await jf.children(id)).map((c) => ({ itemId: c.Id, type: c.Type, name: c.Name, weight: 50 }));
+  const out = new Map<string, ContentSelection>();
+  const seen = new Set<string>();
+  const read = async (from: string) => {
+    if (seen.has(from)) return;
+    seen.add(from);
+    for (const c of await jf.children(from)) {
+      if (c.Type === 'BoxSet') await read(c.Id);
+      else
+        out.set(c.Id, {
+          itemId: c.Id,
+          type: c.Type,
+          name: c.Type === 'Episode' && c.ParentIndexNumber != null && c.IndexNumber != null ? `S${c.ParentIndexNumber}E${c.IndexNumber} · ${c.Name}` : c.Name,
+          ...(c.SeriesId ? { seriesId: c.SeriesId } : {}),
+          ...(c.SeriesName ? { seriesName: c.SeriesName } : {}),
+          weight: 50,
+          collectionIds: [id],
+        });
+    }
+  };
+  await read(id);
+  return [...out.values()];
 }
 
-/** The channel's main content, following its collection for auto channels. */
-export async function resolveGroups(jf: Jellyfin, cfg: ChannelConfig): Promise<Group[]> {
-  const content = cfg.autoCollectionId ? await collectionContent(jf, cfg.autoCollectionId) : cfg.content;
-  return resolveSelections(jf, content, cfg.includeSpecials);
+/**
+ * Swaps collections saved as a single entry (before they were added item by item) for what they hold,
+ * keeping their weight, hours and seasonal dates. One that reads as empty is left to try again next time.
+ */
+async function expandCollections(jf: Jellyfin, content: ContentSelection[]): Promise<ContentSelection[]> {
+  if (!content.some((s) => s.type === 'BoxSet')) return content;
+  const out = new Map(content.filter((s) => s.type !== 'BoxSet').map((s) => [s.itemId, s]));
+  for (const box of content.filter((s) => s.type === 'BoxSet')) {
+    const members = await collectionContent(jf, box.itemId);
+    if (!members.length) out.set(box.itemId, box);
+    const { weight, hours, seasonal } = box;
+    for (const m of members) {
+      const had = out.get(m.itemId);
+      out.set(
+        m.itemId,
+        had
+          ? { ...had, collectionIds: [...new Set([...(had.collectionIds ?? []), box.itemId])] }
+          : { ...m, weight, ...(hours ? { hours } : {}), ...(seasonal ? { seasonal } : {}) },
+      );
+    }
+  }
+  return [...out.values()];
+}
+
+/** Expands old collection entries everywhere a channel uses content. */
+export async function expandChannelCollections<T extends ChannelConfig>(jf: Jellyfin, ch: T): Promise<T> {
+  const expand = <C extends { content: ContentSelection[] }>(list: C[]) =>
+    Promise.all(list.map(async (x) => ({ ...x, content: await expandCollections(jf, x.content) })));
+  return {
+    ...ch,
+    content: await expandCollections(jf, ch.content),
+    timeSlots: await expand(ch.timeSlots),
+    marathons: await expand(ch.marathons),
+    blocks: await expand(ch.blocks),
+  };
 }
 
 /**
@@ -99,7 +139,7 @@ export async function resolveSelections(jf: Jellyfin, content: ContentSelection[
         add(`pl:${sel.itemId}`, sel.name, 'playlist', weight, (await jf.playlistItems(sel.itemId)).map(toEngineItem));
         break;
       case 'BoxSet':
-        add(`col:${sel.itemId}`, sel.name, 'collection', weight, await collectionItems(jf, sel.itemId));
+        // Already swapped for its items; only an empty collection is left.
         break;
       default:
         // Libraries, MusicAlbum, Folder and similar containers.

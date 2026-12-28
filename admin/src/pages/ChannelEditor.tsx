@@ -31,7 +31,6 @@ const blank = (): ChannelConfig => ({
   kind: 'tv',
   category: null,
   radioDisplay: 'visualiser',
-  autoCollectionId: null,
   hours: null,
   timeSlots: [],
   marathons: [],
@@ -53,14 +52,12 @@ export function ChannelEditor({ channelId }: { channelId: string | null }) {
   const [cfg, setCfg] = useState<ChannelConfig | null>(channelId ? null : blank());
   const [channel, setChannel] = useState<Channel | null>(null);
   const [categories, setCategories] = useState<{ name: string; count: number }[]>([]);
-  const [collections, setCollections] = useState<{ id: string; name: string }[]>([]);
   const [channelCategories, setChannelCategories] = useState<string[]>([]);
   const [status, setStatus] = useState('');
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     api<{ name: string; count: number }[]>('GET', '/api/ads/categories').then(setCategories).catch(() => {});
-    api<{ id: string; name: string }[]>('GET', '/api/library/collections').then(setCollections).catch(() => {});
     api<Settings>('GET', '/api/settings').then((s) => setChannelCategories(s.categories)).catch(() => {});
     if (channelId)
       api<Channel>('GET', `/api/admin/channels/${channelId}`)
@@ -171,27 +168,7 @@ export function ChannelEditor({ channelId }: { channelId: string | null }) {
       </div>
 
       <h2>Content</h2>
-      <div className="panel grid" style={{ marginBottom: '0.75rem' }}>
-        <label>
-          Source
-          <select
-            value={cfg.autoCollectionId ?? ''}
-            onChange={(e) => set({ autoCollectionId: e.target.value || null, ...(e.target.value && !cfg.name ? { name: collections.find((c) => c.id === e.target.value)?.name ?? '' } : {}) })}
-          >
-            <option value="">Picked by hand</option>
-            {collections.map((c) => (
-              <option key={c.id} value={c.id}>
-                Follow collection: {c.name}
-              </option>
-            ))}
-          </select>
-        </label>
-      </div>
-      {cfg.autoCollectionId ? (
-        <p className="muted">This channel plays everything in the collection and keeps up as it changes.</p>
-      ) : (
-        <ContentPicker value={cfg.content} onChange={(content) => set({ content })} options />
-      )}
+      <ContentPicker value={cfg.content} onChange={(content) => set({ content })} options />
 
       <h2>Scheduling</h2>
       <div className="panel grid">

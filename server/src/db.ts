@@ -52,7 +52,6 @@ const CHANNEL_DEFAULTS: Partial<ChannelConfig> = {
   kind: 'tv',
   category: null,
   radioDisplay: 'visualiser',
-  autoCollectionId: null,
   hours: null,
   timeSlots: [],
   marathons: [],
@@ -118,6 +117,17 @@ export class Store {
     const scheduleCols = (this.db.prepare('PRAGMA table_info(schedule)').all() as { name: string }[]).map((c) => c.name);
     if (!scheduleCols.includes('part')) this.db.exec('ALTER TABLE schedule ADD COLUMN part TEXT');
     this.db.pragma('foreign_keys = ON');
+    this.convertFollowedCollections();
+  }
+
+  /** Channels used to be able to follow one collection. Tick it instead; the next schedule build adds its items. */
+  private convertFollowedCollections() {
+    for (const r of this.db.prepare('SELECT id, config FROM channels').all() as { id: string; config: string }[]) {
+      const { autoCollectionId, ...config } = JSON.parse(r.config) as ChannelConfig & { autoCollectionId?: string | null };
+      if (autoCollectionId === undefined) continue;
+      if (autoCollectionId) config.content = [{ itemId: autoCollectionId, type: 'BoxSet', name: config.name, weight: 50 }];
+      this.updateChannel(r.id, config);
+    }
   }
 
   // ---- Settings ----
@@ -179,6 +189,12 @@ export class Store {
 
   updateChannel(id: string, config: ChannelConfig) {
     this.db.prepare('UPDATE channels SET number = ?, config = ? WHERE id = ?').run(config.number, JSON.stringify(config), id);
+  }
+
+  /** Replaces what a channel plays, leaving its other settings alone. */
+  updateContent(id: string, { content, timeSlots, marathons, blocks }: Pick<ChannelConfig, 'content' | 'timeSlots' | 'marathons' | 'blocks'>) {
+    const r = this.db.prepare('SELECT config FROM channels WHERE id = ?').get(id) as { config: string } | undefined;
+    if (r) this.updateChannel(id, { ...(JSON.parse(r.config) as ChannelConfig), content, timeSlots, marathons, blocks });
   }
 
   setLogo(id: string, logo: string | null) {

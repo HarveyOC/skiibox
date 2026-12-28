@@ -84,6 +84,7 @@ function content(v: unknown, name = 'content'): ContentSelection[] {
       weight: int(s.weight, 1, 100, 50, `${name}[${i}].weight`),
       ...(s.hours ? { hours: hours(s.hours, `${name}[${i}].hours`) } : {}),
       ...(s.seasonal ? { seasonal: { from: s.seasonal.from, to: s.seasonal.to } } : {}),
+      ...(Array.isArray(s.collectionIds) && s.collectionIds.length ? { collectionIds: s.collectionIds.map(String) } : {}),
     };
   });
 }
@@ -247,7 +248,6 @@ export function channelConfig(body: any): ChannelConfig {
     kind: oneOf(body.kind, ['tv', 'radio'] as ChannelConfig['kind'][], 'tv', 'kind'),
     category: body.category ? String(body.category).trim().slice(0, 40) || null : null,
     radioDisplay: oneOf(body.radioDisplay, ['visualiser', 'image'] as ChannelConfig['radioDisplay'][], 'visualiser', 'radioDisplay'),
-    autoCollectionId: body.autoCollectionId ? String(body.autoCollectionId) : null,
     sortMode: oneOf(body.sortMode, SORT_MODES, 'random', 'sortMode'),
     blockSize: int(body.blockSize, 2, 1000, 2, 'blockSize'),
     episodeStart: oneOf(body.episodeStart, ['first', 'random'], 'first', 'episodeStart'),

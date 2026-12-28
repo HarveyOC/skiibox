@@ -157,11 +157,6 @@ export class Jellyfin {
     return this.items({ ParentId: parentId, SortBy: 'SortName', userId: await this.libraryUserId() });
   }
 
-  /** Collections (BoxSets), for auto channels. */
-  collections(): Promise<JfItem[]> {
-    return this.items({ IncludeItemTypes: 'BoxSet', Recursive: 'true', SortBy: 'SortName' });
-  }
-
   /** Playlist entries in playlist order. */
   async playlistItems(playlistId: string): Promise<JfItem[]> {
     return this.items({ ParentId: playlistId, IncludeItemTypes: MEDIA_TYPES, userId: await this.libraryUserId() });

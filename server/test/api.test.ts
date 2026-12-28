@@ -5,6 +5,7 @@ import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { SkiifaxPage, Channel, NowPlaying, ScheduleItem } from '@skiibox/shared';
 import { buildApp, type App } from '../src/app.js';
+import * as validate from '../src/validate.js';
 import { fakeSources } from './skiifaxData.js';
 import { API_KEY, startMockJellyfin } from './mockJellyfin.js';
 
@@ -276,16 +277,50 @@ describe('channels and schedule', () => {
     expect(fs.readdirSync(path.join(dataDir, 'logos'))).toEqual([]);
   });
 
-  it('makes an auto channel that follows a collection', async () => {
-    const cols = (await req('GET', '/api/library/collections', adminToken)).json();
-    expect(cols).toEqual([{ id: 'col1', name: 'Classics' }]);
-    const r = await req('POST', '/api/admin/channels', adminToken, { number: 7, name: 'Classics', autoCollectionId: 'col1', sortMode: 'random' });
-    expect(r.statusCode).toBe(201);
-    const c: Channel = r.json();
-    await app.scheduler.idle(c.id);
-    const sched: ScheduleItem[] = (await req('GET', `/api/channels/${c.id}/schedule?kinds=programme`, viewerToken)).json();
-    expect(sched.length).toBeGreaterThan(0);
-    for (const p of sched) expect(p.jellyfinId === 'm2' || p.jellyfinId!.startsWith('showB-')).toBe(true);
+  it("lists a collection's shows and movies", async () => {
+    expect((await req('GET', '/api/library/collections/col1/content', adminToken)).json()).toEqual([
+      { itemId: 'showB', type: 'Series', name: 'Show B', weight: 50, collectionIds: ['col1'] },
+      { itemId: 'm2', type: 'Movie', name: 'Movie Two', weight: 50, collectionIds: ['col1'] },
+    ]);
+  });
+
+  it('swaps a collection saved as one entry for its shows and movies', async () => {
+    const box = { itemId: 'col1', type: 'BoxSet', name: 'Classics', weight: 80, seasonal: { from: '12-01', to: '12-31' } };
+    const r = await req('POST', '/api/admin/channels', adminToken, {
+      number: 7,
+      name: 'Classics',
+      content: [{ itemId: 'm2', type: 'Movie', name: 'Movie Two', weight: 20 }, box],
+      blocks: [{ kind: 'swap', day: 1, start: 0, duration: 60, content: [box] }],
+    });
+    const { id } = r.json() as Channel;
+    await app.scheduler.idle(id);
+    const c: Channel = (await req('GET', `/api/admin/channels/${id}`, adminToken)).json();
+    expect(c.content).toEqual([
+      { itemId: 'm2', type: 'Movie', name: 'Movie Two', weight: 20, collectionIds: ['col1'] },
+      { itemId: 'showB', type: 'Series', name: 'Show B', weight: 80, seasonal: box.seasonal, collectionIds: ['col1'] },
+    ]);
+    expect(c.blocks[0].content.map((x) => x.itemId)).toEqual(['showB', 'm2']);
+    // Saving it again keeps which collection each item came from.
+    await req('PUT', `/api/admin/channels/${id}`, adminToken, c);
+    await app.scheduler.idle(id);
+    expect((await req('GET', `/api/admin/channels/${id}`, adminToken)).json().content).toEqual(c.content);
+  });
+
+  it('converts a channel that followed a collection when the server starts', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'skiibox-'));
+    const config = { port: 0, dataDir: dir, adminDir: path.join(dir, 'x'), webDir: path.join(dir, 'x'), jellyfinUrl: jf.url, jellyfinApiKey: API_KEY, timeZone: 'Europe/London', topUpIntervalMs: 0 };
+    const opts = { logger: false, now: () => clock, skiifaxFetch: fakeSources, measure: async () => -24 };
+    const old = await buildApp(config, opts);
+    const { id } = old.store.createChannel({ ...validate.channelConfig({ number: 1, name: 'Old', enabled: false }), autoCollectionId: 'col1' } as any);
+    await old.server.close();
+
+    const next = await buildApp(config, opts);
+    await next.scheduler.topUpAll();
+    const c = next.store.getChannel(id)!;
+    expect(c).not.toHaveProperty('autoCollectionId');
+    expect(c.content.map((x) => [x.itemId, x.collectionIds])).toEqual([['showB', ['col1']], ['m2', ['col1']]]);
+    await next.server.close();
+    fs.rmSync(dir, { recursive: true, force: true });
   });
 
   it('saves time slots, marathons and blocks, and builds with them', async () => {

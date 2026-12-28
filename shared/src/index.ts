@@ -34,6 +34,8 @@ export interface ContentSelection {
   hours?: HoursWindow;
   /** Seasonal: only airs between these dates (MM-DD), easing in and out. */
   seasonal?: { from: string; to: string };
+  /** Jellyfin collections this was added with. Unticking one removes everything it added. */
+  collectionIds?: string[];
 }
 
 /** Minutes after local midnight. If end <= start the window runs overnight. */
@@ -50,7 +52,7 @@ export interface TimeSlot {
   days: Weekday[];
   /** Minutes after midnight, on the hour or half hour. */
   time: number;
-  /** A show, movies or a collection. Shows play in order, anything else at random. */
+  /** Shows or movies. Shows play in order, anything else at random. */
   content: ContentSelection[];
   /** 'natural' = one programme; a number = keep going until that time (minutes after midnight). */
   end: 'natural' | number;
@@ -132,8 +134,6 @@ export interface ChannelConfig {
   category: string | null;
   /** Radio: what the screen shows. */
   radioDisplay: 'visualiser' | 'image';
-  /** Auto channel: content follows this Jellyfin collection. */
-  autoCollectionId: string | null;
   sortMode: SortMode;
   /** Episodes in a row for block modes. */
   blockSize: number;

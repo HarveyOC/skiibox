@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import type { ContentSelection, LibraryItem } from '@skiibox/shared';
 import { api } from '../api';
 import { hhmm, toMin } from '../time';
@@ -48,8 +48,46 @@ export function ContentPicker({ value, onChange, options = false }: Props) {
     return () => clearTimeout(t);
   }, [query]);
 
-  const selected = new Set(value.map((v) => v.itemId));
+  // A ticked collection shows as ticked while anything it added is still selected.
+  const selected = new Set(value.flatMap((v) => [v.itemId, ...(v.collectionIds ?? [])]));
+  const [pending, setPending] = useState<string | null>(null);
+  // Reading a collection takes a moment, so apply it to whatever is selected by then.
+  const latest = useRef({ value, onChange });
+  latest.current = { value, onChange };
+
+  /** Ticking a collection adds everything in it; unticking removes it all, except what another ticked collection added. */
+  const toggleCollection = async (id: string) => {
+    const adding = !selected.has(id);
+    setPending(id);
+    setError('');
+    try {
+      const members = await api<ContentSelection[]>('GET', `/api/library/collections/${id}/content`);
+      if (adding && !members.length) return setError('That collection is empty.');
+      const { value, onChange } = latest.current;
+      const inIt = new Set(members.map((m) => m.itemId));
+      if (adding) {
+        const had = new Set(value.map((v) => v.itemId));
+        onChange([
+          ...value.map((v) => (inIt.has(v.itemId) ? { ...v, collectionIds: [...(v.collectionIds ?? []), id] } : v)),
+          ...members.filter((m) => !had.has(m.itemId)),
+        ]);
+      } else
+        onChange(
+          value.flatMap((v) => {
+            if (v.itemId !== id && !inIt.has(v.itemId) && !v.collectionIds?.includes(id)) return [v];
+            const others = v.collectionIds?.filter((c) => c !== id) ?? [];
+            return others.length ? [{ ...v, collectionIds: others }] : [];
+          }),
+        );
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setPending(null);
+    }
+  };
+
   const toggle = (i: LibraryItem, parent?: LibraryItem) => {
+    if (i.type === 'BoxSet') return void toggleCollection(i.id);
     if (selected.has(i.id)) return onChange(value.filter((v) => v.itemId !== i.id));
     const seriesId = i.seriesId ?? (i.type === 'Season' ? parent?.id : undefined);
     const seriesName = i.seriesName ?? (i.type === 'Season' ? parent?.name : undefined);
@@ -58,7 +96,7 @@ export function ContentPicker({ value, onChange, options = false }: Props) {
       { itemId: i.id, type: i.type, name: describe(i), weight: 50, ...(seriesId ? { seriesId } : {}), ...(seriesName ? { seriesName } : {}) },
     ]);
   };
-  const ctx = { selected, toggle };
+  const ctx = { selected, toggle, pending };
 
   return (
     <div className="cols">
@@ -213,6 +251,8 @@ function MonthDay({ value, onChange }: { value: string; onChange: (v: string) =>
 
 interface Ctx {
   selected: Set<string>;
+  /** The collection being read. */
+  pending: string | null;
   toggle: (i: LibraryItem, parent?: LibraryItem) => void;
 }
 
@@ -234,7 +274,7 @@ function Node(props: { item: LibraryItem; parent?: LibraryItem; ctx: Ctx; inheri
       </span>
       {selectable ? (
         <label className="inline" style={{ display: 'inline-flex', gap: '0.4rem' }}>
-          <input type="checkbox" checked={checked} disabled={inherited} onChange={() => ctx.toggle(item, parent)} />
+          <input type="checkbox" checked={checked} disabled={inherited || (item.type === 'BoxSet' && !!ctx.pending)} onChange={() => ctx.toggle(item, parent)} />
           {showSeries && item.seriesName ? `${item.seriesName} · ` : ''}
           {describe(item)} <span className="muted">{label(item.type)}</span>
         </label>
@@ -247,7 +287,7 @@ function Node(props: { item: LibraryItem; parent?: LibraryItem; ctx: Ctx; inheri
         <ul>
           {children.length === 0 && <li className="muted">Empty</li>}
           {children.map((c) => (
-            <Node key={c.id} item={c} parent={item} ctx={ctx} inherited={checked && selectable} />
+            <Node key={c.id} item={c} parent={item} ctx={ctx} inherited={checked && selectable && (inherited || item.type !== 'BoxSet')} />
           ))}
         </ul>
       )}

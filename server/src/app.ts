@@ -318,10 +318,7 @@ export async function buildApp(config: Config, opts: FastifyServerOptions & { no
         .map((i) => ({ id: i.Id, name: i.Name, season: i.ParentIndexNumber, episode: i.IndexNumber }));
     });
 
-    admin.get('/api/library/collections', async () =>
-      (await jf.collections()).map((c) => ({ id: c.Id, name: c.Name })),
-    );
-    /** What an auto channel's collection holds right now. */
+    /** The shows, movies and other items ticking a collection adds. */
     admin.get('/api/library/collections/:id/content', async (req) => collectionContent(jf, (req.params as { id: string }).id));
 
     admin.get('/api/admin/channels', async () => store.listChannels().map(toPublicChannel));

@@ -73,7 +73,7 @@ export function TimeSlots({ value, onChange }: { value: TimeSlot[]; onChange: (v
         Add time slot
       </button>
       <p className="muted" style={{ fontSize: '0.85rem' }}>
-        A show plays its episodes in order. Movies and collections play at random.
+        A show plays its episodes in order. Movies play at random.
       </p>
     </>
   );
